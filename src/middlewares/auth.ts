@@ -39,6 +39,11 @@ export async function authenticate(req: Request, _: Response, next: NextFunction
     }
 }
 
+/** Para rotas usadas também sem login: sem o cabeçalho, segue como cliente anônimo. */
+export function optionalAuthenticate(req: Request, res: Response, next: NextFunction) {
+    return req.headers.authorization ? authenticate(req, res, next) : next();
+}
+
 /** Exige um dos perfis informados. Usar sempre depois de authenticate. */
 export const requireRole = (...roles: IUsers["group_user"][]) =>
     (req: Request, _: Response, next: NextFunction) => {

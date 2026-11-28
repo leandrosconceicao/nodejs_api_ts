@@ -7,10 +7,11 @@ import { container } from "tsyringe";
 import { PrinterSpoolMiddleware } from "../middlewares/printerSpoolMiddleware";
 import { OrdersMiddleware } from '../middlewares/ordersMiddleware';
 import cronSecretValidation from "../middlewares/cronSecretValidation";
-import { authenticate, adminOnly } from "../middlewares/auth";
+import { authenticate, adminOnly, optionalAuthenticate } from "../middlewares/auth";
 import { sameStore, ownRecords, fromList } from "../middlewares/storeAccess";
 import { Users } from "../models/Users";
 import { Orders } from "../models/Orders";
+import { restrictCustomerOrder, storeOrderChecks } from "../middlewares/orderAccess";
 
 
 const orderController = container.resolve(OrdersController);
@@ -20,7 +21,7 @@ const orderMiddleware = container.resolve(OrdersMiddleware);
 export default express.Router()
     .get(Endpoints.orders, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
     .get(`${Endpoints.orders}/:id`, orderController.findOne)
-    .post(Endpoints.orders, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
+    .post(Endpoints.orders, optionalAuthenticate, restrictCustomerOrder, storeOrderChecks, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
     .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, deletePaymment, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
     .put(`${Endpoints.orders}/set_preparation/:id`, authenticate, ownRecords(Orders, (req) => req.params.id), orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
     .put(`${Endpoints.orders}/set_preparation_batch`, authenticate, ownRecords(Orders, (req) => fromList(req.body, "id")), orderController.setPreparationBatch, orderMiddleware.updateWithDrawMonitorBatch, orderMiddleware.setOrdersOnPreparatioBatch)
@@ -30,5 +31,5 @@ export default express.Router()
     .get(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, orderController.findDeliveryOrderById)
     .post(`${Endpoints.orders}/delivery_orders/:storeCode`, orderController.requestDeliveryOrders, orderMiddleware.sendDeliveryOrderNotification, orderMiddleware.sendDataToFirebase)
     .patch(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, authenticate, sameStore((req) => req.params.storeCode), ownRecords(Orders, (req) => req.body?.orderId), orderController.updateDeliveryOrder, orderController.sendDataToFirebaseMiddleware, orderMiddleware.manageDeliveryOrder, orderMiddleware.addPreparationOrder, spoolMiddleware.printerSpoolMiddleware)
-    .delete(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, orderController.cancelDeliveryOrder)
+    .delete(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, authenticate, sameStore((req) => req.params.storeCode), orderController.cancelDeliveryOrder)
     .delete("/clean_orders_preparation", cronSecretValidation, orderController.checkPreparationOrders)
