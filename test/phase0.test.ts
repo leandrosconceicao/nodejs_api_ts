@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Server } from "node:http";
 import express from "express";
+import Jwt from "jsonwebtoken";
 import router from "../src/routes/index";
 import errorCatcher from "../src/middlewares/errorCatcher";
 import { Users } from "../src/models/Users";
@@ -31,6 +32,9 @@ const users = {
     otherStore: makeUser("444444444444444444444444", "2", STORE_B),
     superUser: makeUser("555555555555555555555555", "99"),
     removed: makeUser("666666666666666666666666", "1", STORE_A, { deleted: true }),
+    removedSuper: makeUser("777777777777777777777777", "99", STORE_A, { deleted: true }),
+    inactive: makeUser("888888888888888888888888", "2", STORE_A, { isActive: false }),
+    revoked: makeUser("999999999999999999999999", "2", STORE_A, { tokenVersion: 1 }),
 };
 
 let server: Server;
@@ -51,11 +55,16 @@ const call = (method: string, path: string, as?: keyof typeof users, body?: obje
 before(() => {
     mock.method(Users, "findById", (id: string) => {
         const user = Object.values(users).find((u) => u.id === id);
-        return user ? { ...user, populate: async () => user } : { populate: async () => null };
+        const found = user ? { ...user } : null;
+        return { select: async () => found, populate: async () => found };
     });
     mock.method(Users, "findByIdAndUpdate", async (id: string, data: any) => {
         updates.push({ id, data });
         return { ...Object.values(users).find((u) => u.id === id), ...data };
+    });
+    mock.method(Users, "findOneAndUpdate", async (filter: any, data: any) => {
+        updates.push({ id: String(filter._id), data });
+        return users.operator;
     });
     mock.method(Users, "create", async (data: any) => data);
     mock.method(Orders, "findByIdAndUpdate", async () => null);
@@ -111,7 +120,7 @@ describe("permissões de usuários", () => {
         const body = { email: "a@b", pass: "x", username: "x", storeCode: STORE_A };
         assert.equal(await call("POST", "/users", "admin", { ...body, group_user: "99" }), 403);
         assert.equal(await call("POST", "/users", "admin", { ...body, storeCode: STORE_B }), 403);
-        assert.equal(await call("POST", "/users", "operator", body), 401);
+        assert.equal(await call("POST", "/users", "operator", body), 403);
         assert.equal(await call("POST", "/users", "admin", { ...body, group_user: "2" }), 201);
         assert.equal(await call("POST", "/users", "superUser", { ...body, group_user: "99" }), 201);
     });
@@ -143,13 +152,74 @@ describe("pedidos inexistentes", () => {
 describe("rotas restritas", () => {
     it("somente superusuário altera apps", async () => {
         const body = { appsName: "app", version: "1.0.0", releaseDate: new Date().toISOString() };
-        assert.equal(await call("POST", "/apps", "admin", body), 401);
+        assert.equal(await call("POST", "/apps", "admin", body), 403);
         assert.equal(await call("POST", "/apps", "superUser", body), 201);
     });
 
     it("limpeza agendada exige o segredo", async () => {
         assert.equal(await call("DELETE", "/clean_orders_preparation"), 401);
         assert.equal(await call("DELETE", "/clean_orders_preparation", undefined, undefined, { "x-cron-secret": "errado" }), 401);
+    });
+});
+
+describe("autenticação", () => {
+    const get = (authorization?: string) =>
+        call("GET", `/users/${users.operator.id}`, undefined, undefined, authorization ? { authorization } : {});
+    const tokenFor = (user: object) => TokenGenerator.generate(user as any);
+
+    it("aceita o token com e sem Bearer", async () => {
+        const token = tokenFor(users.operator);
+        assert.equal(await get(token), 200);
+        assert.equal(await get(`Bearer ${token}`), 200);
+    });
+
+    it("recusa token ausente, inválido, no formato antigo ou com outro algoritmo", async () => {
+        const claims = { id: users.operator.id, tv: 0 };
+        const options = { issuer: "nodejs-api", audience: "nodejs-api-clients" };
+        const key = process.env.CHAVE_JWT!;
+        assert.equal(await get(), 401);
+        assert.equal(await get("abc"), 401);
+        assert.equal(await get(Jwt.sign({ id: users.operator.id, group_user: "2" }, key)), 401);
+        assert.equal(await get(Jwt.sign(claims, key, { ...options, algorithm: "HS512" })), 401);
+        assert.equal(await get(Jwt.sign(claims, key, { ...options, audience: "outro" })), 401);
+        assert.equal(await get(Jwt.sign(claims, key, { ...options, expiresIn: -1 })), 401);
+        assert.equal(await get(Jwt.sign({ id: users.operator.id }, key, options)), 401);
+    });
+
+    it("recusa usuário inexistente, excluído ou com token revogado", async () => {
+        assert.equal(await get(tokenFor({ ...users.operator, id: MISSING_ID })), 401);
+        assert.equal(await get(tokenFor(users.removed)), 401);
+        assert.equal(await call("POST", "/apps", "removedSuper", {}), 401);
+        assert.equal(await get(tokenFor({ ...users.revoked, tokenVersion: 0 })), 401);
+        assert.equal(await get(tokenFor(users.revoked)), 200);
+        assert.equal(await get(tokenFor(users.inactive)), 403);
+    });
+
+    it("usa o perfil do banco, não o do token", async () => {
+        const authorization = tokenFor({ ...users.operator, group_user: "99" });
+        assert.equal(await call("POST", "/apps", undefined, {}, { authorization }), 403);
+    });
+
+    it("troca de senha e exclusão revogam os tokens", async () => {
+        const revoke = { tokenVersion: 1 };
+        await call("PATCH", `/users/${users.operator.id}`, "admin", { username: "x" });
+        assert.equal(updates[0].data.$inc, undefined);
+        await call("PATCH", `/users/${users.operator.id}`, "admin", { pass: "nova" });
+        assert.deepEqual(updates[1].data.$inc, revoke);
+        await call("PATCH", `/users/${users.operator.id}`, "admin", { changePassword: true });
+        assert.deepEqual(updates[2].data.$inc, revoke);
+        await call("DELETE", `/users/${users.operator.id}`, "admin");
+        assert.deepEqual(updates[3].data.$inc, revoke);
+    });
+
+    it("chave curta impede a inicialização", () => {
+        const key = process.env.CHAVE_JWT;
+        process.env.CHAVE_JWT = "curta";
+        try {
+            assert.throws(() => TokenGenerator.assertKey(), /CHAVE_JWT/);
+        } finally {
+            process.env.CHAVE_JWT = key;
+        }
     });
 });
 

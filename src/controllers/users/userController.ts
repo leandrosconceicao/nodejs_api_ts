@@ -1,11 +1,10 @@
-import { IUsers, IUserSearchQuery, userPatchValidation, Users, userValidaton } from "../../models/Users";
+import { IUsers, IUserSearchQuery, userPatchValidation, userValidaton } from "../../models/Users";
 import { z } from "zod";
 import mongoose from "mongoose";
 var ObjectId = mongoose.Types.ObjectId;
 import { NextFunction, Request, Response } from "express";
 import ApiResponse from "../../models/base/ApiResponse";
 import PassGenerator from "../../utils/passGenerator";
-import NotFoundError from "../../models/errors/NotFound";
 import TokenGenerator from "../../utils/tokenGenerator";
 import { booleanStringValidation, idValidation } from "../../utils/defaultValidations";
 import { DELETED_SEARCH } from "../../models/base/MongoDBFilters";
@@ -237,12 +236,4 @@ class UserController {
   }
 }
 
-async function checkIfUserExists(id: string) {
-  const queryId = idValidation.parse(id);
-  const user = await Users.findById(queryId);
-  if (!user) {
-    throw new NotFoundError("Usuário não localizado");
-  }
-}
-
-export { UserController, checkIfUserExists }
+export { UserController }

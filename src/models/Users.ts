@@ -68,6 +68,7 @@ interface IUsers {
     storeCode: string | MongoId,
     establishmentDetail?: IEstablishments,
     token?: string,
+    tokenVersion?: number,
 }
 
 const userSchema = new mongoose.Schema({
@@ -88,6 +89,8 @@ const userSchema = new mongoose.Schema({
     isActive: {type: Boolean, default: false},
     storeCode: {type: ObjectId, ref: "establishments", required: [true, "Código do estabelecimento é obrigatório"]},
     token: {type: String, default: ""},
+    // Incrementado para invalidar os tokens já emitidos
+    tokenVersion: {type: Number, default: 0},
 }, {
     timestamps: true
 });
