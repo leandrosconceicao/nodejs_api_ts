@@ -7,7 +7,8 @@ import { getOpenCashRegister } from "./cashRegisterController";
 import { idValidation } from "../../utils/defaultValidations";
 import z from "zod";
 import { Accounts } from "../../models/Accounts";
-import { inTransaction, refundPayments } from "../../domain/handlers/payments/refundPayments";
+import { refundPayments } from "../../domain/handlers/payments/refundPayments";
+import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
 
 const populateUser = "userCreateDetail";

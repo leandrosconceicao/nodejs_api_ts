@@ -23,7 +23,7 @@ export default interface IOrderRepository {
 
     createOrder(data: IOrder): Promise<IOrder>
 
-    updateId(id: string, storeCode: string) : Promise<void>;
+    acceptDeliveryOrder(deliveryOrderId: string, data: IOrder): Promise<IOrder>;
 
     manageTipValue(storeCode: string, accountId: string, enabledTip: boolean) : Promise<void>;
 

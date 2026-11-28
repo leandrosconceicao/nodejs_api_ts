@@ -11,6 +11,9 @@ import serviceAccount from '../firebase_config.json';
 import * as dotenv from "dotenv";
 import TokenGenerator from "./utils/tokenGenerator";
 import { defaultBody } from "./middlewares/bodyLimits";
+import { CashRegister } from "./models/CashRegister";
+import Counters from "./models/Counters";
+import fireAndReport from "./utils/fireAndReport";
 
 var app = express();
 
@@ -29,6 +32,11 @@ initializeApp({
     storageBucket: storageDB,
     databaseURL: firebaseDb
 })
+
+// Índices únicos não são criados se já houver registros duplicados
+for (const model of [CashRegister, Counters]) {
+    fireAndReport(model.init());
+}
 
 app.use(cors());
 app.use(function (req, res, next) {
