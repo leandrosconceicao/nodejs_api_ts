@@ -199,6 +199,22 @@ describe("isolamento entre estabelecimentos", () => {
         assert.equal(await call("POST", "/establishments", "superUser", {}), 406);
     });
 
+    it("formas de pagamento e relatórios são restritos ao administrador", async () => {
+        const restricted: Case[] = [
+            ["POST", "/payments/payment_methods", { storeCode: STORE_A }],
+            ["GET", `/payments/payment_methods/${OWN}`],
+            ["PATCH", `/payments/payment_methods/${OWN}`, {}],
+            ["DELETE", `/payments/payment_methods/${OWN}`],
+            ["GET", `/reports/quantify_sales?storeCode=${STORE_A}`],
+            ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}`],
+            ["GET", `/reports/paymentsByMethods?storeCode=${STORE_A}`],
+            ["GET", `/reports/paymentsByCashregister/${OWN}`],
+            ["GET", `/reports/establishment_analytic/${STORE_A}`],
+        ];
+        for (const [method, path, body] of restricted)
+            assert.equal(await call(method, path, "operator", body), 403, `${method} ${path}`);
+    });
+
     it("alteração de impressora por MAC é filtrada pela loja", async () => {
         mock.method(Printers, "findOne", async (filter: any) => { filters.push(filter); return null; });
         const path = "/printers/00:1A:2B:3C:4D:5E";
