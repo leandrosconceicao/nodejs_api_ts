@@ -6,25 +6,31 @@ import PaymentMethodsController from "../controllers/payments/paymentMethodsCont
 import { CashRegisterController } from "../controllers/payments/cashRegisterController";
 import { container } from "tsyringe";
 import { authenticate } from "../middlewares/auth";
+import { sameStore, ownRecords } from "../middlewares/storeAccess";
+import { Accounts } from "../models/Accounts";
+import { Users } from "../models/Users";
+import { CashRegister } from "../models/CashRegister";
+import { PaymentMethods } from "../models/PaymentMethods";
+import { Payments } from "../models/Payments";
 
 const paymentMethodsCtrl = container.resolve(PaymentMethodsController);
 const cashRegisterCtrl = container.resolve(CashRegisterController);
 
 export default express.Router()
-    .post(`${Endpoints.payments}/cash_register`, authenticate, cashRegisterCtrl.onNewData)
-    .get(`${Endpoints.payments}/cash_register`, authenticate, cashRegisterCtrl.onFindAll, paginationAndFilters)
-    .get(`${Endpoints.payments}/cash_register/:userId`, authenticate, cashRegisterCtrl.getUserCash)
-    .get(`${Endpoints.payments}/cash_register/detail/:id`, authenticate, cashRegisterCtrl.detail)
-    .patch(`${Endpoints.payments}/cash_register/:id`, authenticate, cashRegisterCtrl.onUpdateData)
-    .delete(`${Endpoints.payments}/cash_register/:id`, authenticate, cashRegisterCtrl.onDeleteData)
-    .post(`${Endpoints.payments}/payment_methods`, authenticate, paymentMethodsCtrl.onNewData)
+    .post(`${Endpoints.payments}/cash_register`, authenticate, sameStore((req) => req.body?.storeCode), cashRegisterCtrl.onNewData)
+    .get(`${Endpoints.payments}/cash_register`, authenticate, sameStore((req) => req.query.storeCode), cashRegisterCtrl.onFindAll, paginationAndFilters)
+    .get(`${Endpoints.payments}/cash_register/:userId`, authenticate, ownRecords(Users, (req) => req.params.userId), cashRegisterCtrl.getUserCash)
+    .get(`${Endpoints.payments}/cash_register/detail/:id`, authenticate, ownRecords(CashRegister, (req) => req.params.id), cashRegisterCtrl.detail)
+    .patch(`${Endpoints.payments}/cash_register/:id`, authenticate, ownRecords(CashRegister, (req) => req.params.id), cashRegisterCtrl.onUpdateData)
+    .delete(`${Endpoints.payments}/cash_register/:id`, authenticate, ownRecords(CashRegister, (req) => req.params.id), ownRecords(CashRegister, (req) => req.body?.cashId), cashRegisterCtrl.onDeleteData)
+    .post(`${Endpoints.payments}/payment_methods`, authenticate, sameStore((req) => req.body?.storeCode), ownRecords(Users, (req) => req.body?.created_by), paymentMethodsCtrl.onNewData)
     .get(`${Endpoints.payments}/payment_methods`, paymentMethodsCtrl.onFindAll)
-    .get(`${Endpoints.payments}/payment_methods/:id`, authenticate, paymentMethodsCtrl.getUserCash)
-    .patch(`${Endpoints.payments}/payment_methods/:id`, authenticate, paymentMethodsCtrl.onUpdateData)
-    .delete(`${Endpoints.payments}/payment_methods/:id`, authenticate, paymentMethodsCtrl.onDeleteData)
-    .get(Endpoints.payments, authenticate, PaymentController.findAll, paginationAndFilters)
-    .get(`${Endpoints.payments}/:storeCode/:accountId`, authenticate, PaymentController.findAllByAccount, paginationAndFilters)
-    .get(`${Endpoints.payments}/:id`, authenticate, PaymentController.findOne)
-    .post(Endpoints.payments, authenticate, PaymentController.add)
-    .delete(Endpoints.payments, authenticate, PaymentController.rollBackPayments)
+    .get(`${Endpoints.payments}/payment_methods/:id`, authenticate, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.getUserCash)
+    .patch(`${Endpoints.payments}/payment_methods/:id`, authenticate, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.onUpdateData)
+    .delete(`${Endpoints.payments}/payment_methods/:id`, authenticate, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.onDeleteData)
+    .get(Endpoints.payments, authenticate, sameStore((req) => req.query.storeCode), PaymentController.findAll, paginationAndFilters)
+    .get(`${Endpoints.payments}/:storeCode/:accountId`, authenticate, sameStore((req) => req.params.storeCode), PaymentController.findAllByAccount, paginationAndFilters)
+    .get(`${Endpoints.payments}/:id`, authenticate, ownRecords(Payments, (req) => req.params.id), PaymentController.findOne)
+    .post(Endpoints.payments, authenticate, sameStore((req) => req.body?.storeCode), ownRecords(Users, (req) => req.body?.userCreate), ownRecords(Users, (req) => req.body?.userUpdated), ownRecords(Accounts, (req) => req.body?.accountId), ownRecords(PaymentMethods, (req) => req.body?.method), PaymentController.add)
+    .delete(Endpoints.payments, authenticate, ownRecords(Payments, (req) => req.body?.payments), ownRecords(Users, (req) => req.body?.userId), PaymentController.rollBackPayments)
 

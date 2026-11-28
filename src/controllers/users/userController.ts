@@ -17,6 +17,7 @@ import { assertCanAccessUser, assertCanCreateUser, assertCanPatchUser } from "..
 import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
+import { scopedStore } from "../../domain/policies/storePolicy";
 
 dotenv.config();
 @autoInjectable()
@@ -45,6 +46,8 @@ class UserController {
     try {
       const id = idValidation.parse(req.params.id);
       
+      assertCanAccessUser(req.autenticatedUser!, await this.userRepository.findOne(id));
+
       const process = await this.userRepository.delete(id, req.autenticatedUser?.id);
 
       if (!process) {
@@ -175,6 +178,11 @@ class UserController {
           query.email = data.email;
         }
       }).parse(req.query);
+
+      const storeCode = scopedStore(req.autenticatedUser!, query.storeCode?.toString());
+      if (storeCode) {
+        query.storeCode = new ObjectId(storeCode);
+      }
 
       req.result = this.userRepository.findAll(query);
 

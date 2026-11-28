@@ -7,6 +7,6 @@ export default interface IPrinterRepository {
     findOne(id: string) : Promise<IPrinters>
     create(printer: IPrinters) : Promise<IPrinters>
     delete(id: string) : Promise<void>
-    update(address: string, data: Partial<IPrinters>) : Promise<void>
+    update(address: string, data: Partial<IPrinters>, storeCode?: string) : Promise<void>
 
 }
