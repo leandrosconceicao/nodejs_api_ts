@@ -32,6 +32,10 @@ export default class MongoAccountRepository implements IAccountRepository {
         return (await Accounts.findById(id, {status: -1}))?.status === "open"
     }
 
+    async isClosed(id: string): Promise<boolean> {
+        return (await Accounts.findById(id))?.status === "closed"
+    }
+
     update(id: string, data: object): Promise<IAccount | null> {
         return Accounts.findByIdAndUpdate(id, data, {new: true});
     }

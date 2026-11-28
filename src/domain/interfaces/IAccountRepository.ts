@@ -8,4 +8,6 @@ export default interface IAccountRepository {
     update(id: string, data: object) : Promise<IAccount | null>;
     accountIsOpen(id: string) : Promise<boolean>;
     addNew(newAccount: Partial<IAccount>) : Promise<IAccount>;
+
+    isClosed(id: string) : Promise<boolean>;
 }

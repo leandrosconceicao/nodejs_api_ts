@@ -95,12 +95,23 @@ class CashRegisterController implements BaseController {
         try {
             const id = idValidation.parse(req.params.id);
             const compareData = CASH_REGISTER_COMPARE_VALIDATION.parse(req.body);
-            const process = await CashRegister.findByIdAndUpdate(id, {
+
+            if (compareData.cashId !== id) {
+                throw new CashRegisterError("O confronto informado não pertence a este caixa");
+            }
+
+            await findCashRegister(id);
+
+            // O filtro por status impede fechar o mesmo caixa duas vezes
+            const process = await CashRegister.findOneAndUpdate({
+                _id: id,
+                status: "open",
+            }, {
                 status: "closed",
                 closedAt: new Date(),
             })
             if (!process) {
-                throw new NotFoundError("Registro não localizado");
+                throw new CashRegisterError("Caixa já está fechado");
             }
             const cashCompare = new CashRegisterCompare(compareData);
             await cashCompare.save();
@@ -119,16 +130,15 @@ class CashRegisterController implements BaseController {
     async onUpdateData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
             const id = idValidation.parse(req.params.id);
-            const cashIsOpen = await getOpenCashRegister(req.autenticatedUser!.id);
-            if (!cashIsOpen) {
-                throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
-            }
             req.body.cashRegisterId = id;
             const data = CASH_MOVEMENT_VALIDATION.parse(req.body);
-            const getCashRegister = await CashRegister.findById(data.cashRegisterId);
-            if (!getCashRegister) {
-                throw new NotFoundError("ID do caixa é inválido ou não foi localizado")
+
+            const cash = await findCashRegister(id);
+
+            if (cash.status !== "open") {
+                throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
             }
+
             const newMovement = new CashRegisterMovements(data);
             const process = await newMovement.save();            
             return ApiResponse.success(process).send(res);
@@ -137,6 +147,16 @@ class CashRegisterController implements BaseController {
         }
     }
 
+}
+
+async function findCashRegister(id: string) {
+    const cash = await CashRegister.findById(id);
+
+    if (!cash) {
+        throw new NotFoundError("ID do caixa é inválido ou não foi localizado");
+    }
+
+    return cash;
 }
 
 async function getOpenCashRegister(created_by: string) {

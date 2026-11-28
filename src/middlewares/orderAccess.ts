@@ -1,4 +1,6 @@
 import { NextFunction, Request, RequestHandler, Response } from "express";
+import ForbiddenAcessError from "../domain/exceptions/ForbiddenAcessError";
+import { isAdmin } from "../domain/policies/storePolicy";
 import { Accounts } from "../models/Accounts";
 import UnauthorizedError from "../models/errors/UnauthorizedError";
 import { OrderStatus, OrderType } from "../models/Orders";
@@ -33,8 +35,17 @@ export function restrictCustomerOrder(req: Request, _: Response, next: NextFunct
 const whenAuthenticated = (handler: RequestHandler): RequestHandler =>
     (req, res, next) => req.autenticatedUser ? handler(req, res, next) : next();
 
+/** O operador lança somente pedidos em conta; os demais tipos passam pelo caixa. */
+function restrictOperatorOrder(req: Request, _: Response, next: NextFunction) {
+    if (!isAdmin(req.autenticatedUser!) && req.body?.orderType !== OrderType.account)
+        return next(new ForbiddenAcessError("Somente o administrador pode lançar este tipo de pedido"));
+
+    next();
+}
+
 /** Para o pedido criado pela loja: tudo o que ele referencia precisa ser dela. */
 export const storeOrderChecks = [
+    restrictOperatorOrder,
     sameStore((req) => req.body?.storeCode),
     ownRecords(Users, (req) => req.body?.createdBy),
     ownRecords(Accounts, (req) => req.body?.accountId),
