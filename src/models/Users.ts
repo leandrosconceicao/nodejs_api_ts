@@ -3,11 +3,12 @@ import mongoose from "mongoose";
 import { idValidation } from '../utils/defaultValidations';
 import MongoId from './custom_types/mongoose_types';
 import { IEstablishments } from './Establishments';
+import { newPasswordValidation } from "../utils/passwords";
 var ObjectId = mongoose.Schema.Types.ObjectId;
 
 const userValidaton = z.object({
     email: z.string(),
-    pass: z.string(),
+    pass: newPasswordValidation,
     deleted: z.boolean().optional(),
     group_user: z.enum([
             "1", "2", "99"
@@ -22,7 +23,7 @@ const userValidaton = z.object({
 
 const userPatchValidation = z.object({
     email: z.string().min(1).optional(),
-    pass: z.string().min(1).optional(),
+    pass: newPasswordValidation.optional(),
     group_user: z.enum(["1", "2", "99"]).optional(),
     changePassword: z.boolean().optional(),
     username: z.string().min(1).optional(),

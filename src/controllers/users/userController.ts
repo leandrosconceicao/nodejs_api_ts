@@ -17,7 +17,7 @@ import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
 import { scopedStore } from "../../domain/policies/storePolicy";
-import { hashPassword, verifyPassword } from "../../utils/passwords";
+import { generateTemporaryPassword, hashPassword, newPasswordValidation, verifyPassword } from "../../utils/passwords";
 
 dotenv.config();
 @autoInjectable()
@@ -73,8 +73,11 @@ class UserController {
       if (user.pass) {
         user.pass = await hashPassword(user.pass);
       }
-      if (user.changePassword) {
-        user.pass = await hashPassword(process.env.RECOVERY_PASSWORD!);
+      // Redefinição: senha temporária aleatória, entregue uma única vez a quem pediu
+      const temporaryPassword = user.changePassword ? generateTemporaryPassword() : undefined;
+
+      if (temporaryPassword) {
+        user.pass = await hashPassword(temporaryPassword);
       }
 
       const updatedUser = await this.userRepository.updateUser(id, user as IUsers);
@@ -83,6 +86,11 @@ class UserController {
         return ApiResponse.notFound().send(res);
       }
       
+      if (temporaryPassword) {
+        res.set("Cache-Control", "no-store");
+        return ApiResponse.success({ ...new UserDto(updatedUser), temporaryPassword }).send(res);
+      }
+
       return ApiResponse.success(new UserDto(updatedUser)).send(res);
     } catch (e) {
       next(e);
@@ -96,7 +104,7 @@ class UserController {
 
       const data = z.object({
         username: z.string().min(1).optional(),
-        newPass: z.string().min(1).optional(),
+        newPass: newPasswordValidation.optional(),
         confirmationPass: z.string().min(1).optional(),
       })
         .parse(req.body);
@@ -110,6 +118,10 @@ class UserController {
 
       if (data.confirmationPass && !await verifyPassword(data.confirmationPass, user.pass))
         throw new BadRequestError("Senha atual é inválida");
+
+      // Impede, por exemplo, que a senha temporária seja mantida
+      if (data.newPass && data.newPass === data.confirmationPass)
+        throw new BadRequestError("A nova senha deve ser diferente da atual");
 
       let userUpdate: Partial<IUsers> = {};
 
@@ -234,7 +246,7 @@ class UserController {
       const id = idValidation.parse(req.params.id);
       const data = z.object({
         activePassword: z.string().min(1),
-        newPassword: z.string().min(1)
+        newPassword: newPasswordValidation
       }).parse(req.body);
 
       await this.userRepository.updateUserPassword(id, data.activePassword, data.newPassword);

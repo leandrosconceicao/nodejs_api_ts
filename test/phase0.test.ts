@@ -15,6 +15,7 @@ import TokenGenerator from "../src/utils/tokenGenerator";
 import crypto from "crypto";
 import fireAndReport from "../src/utils/fireAndReport";
 import redact from "../src/utils/redact";
+import { verifyPassword } from "../src/utils/passwords";
 
 const STORE_A = "aaaaaaaaaaaaaaaaaaaaaaaa";
 const STORE_B = "bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -90,18 +91,18 @@ describe("permissões de usuários", () => {
 
     it("operador não se promove nem altera outro usuário", async () => {
         assert.equal(await patch("operator", "operator", { group_user: "99" }), 403);
-        assert.equal(await patch("operator", "colleague", { pass: "nova" }), 403);
+        assert.equal(await patch("operator", "colleague", { pass: "nova-senha" }), 403);
         assert.equal(await patch("operator", "operator", { changePassword: true }), 403);
         assert.equal(updates.length, 0);
     });
 
     it("própria senha não é trocada sem a senha atual", async () => {
-        assert.equal(await patch("operator", "operator", { pass: "nova" }), 400);
+        assert.equal(await patch("operator", "operator", { pass: "nova-senha" }), 400);
         const path = `/users/update_basic_info/${users.operator.id}`;
-        assert.equal(await call("PUT", path, "operator", { newPass: "nova" }), 400);
-        assert.equal(await call("PUT", path, "operator", { newPass: "nova", confirmationPass: "errada" }), 400);
+        assert.equal(await call("PUT", path, "operator", { newPass: "nova-senha" }), 400);
+        assert.equal(await call("PUT", path, "operator", { newPass: "nova-senha", confirmationPass: "errada" }), 400);
         assert.equal(updates.length, 0);
-        assert.equal(await call("PUT", path, "operator", { newPass: "nova", confirmationPass: "senha-atual" }), 200);
+        assert.equal(await call("PUT", path, "operator", { newPass: "nova-senha", confirmationPass: "senha-atual" }), 200);
         assert.equal(updates[0].data.changePassword, false);
     });
 
@@ -110,16 +111,16 @@ describe("permissões de usuários", () => {
     });
 
     it("admin edita a própria loja, mas não outra nem um superusuário", async () => {
-        assert.equal(await patch("admin", "operator", { pass: "nova", isActive: false }), 200);
-        assert.notEqual(updates[0].data.pass, "nova");
+        assert.equal(await patch("admin", "operator", { pass: "nova-senha", isActive: false }), 200);
+        assert.notEqual(updates[0].data.pass, "nova-senha");
         assert.equal(await patch("admin", "otherStore", { username: "x" }), 403);
-        assert.equal(await patch("admin", "superUser", { pass: "nova" }), 403);
+        assert.equal(await patch("admin", "superUser", { pass: "nova-senha" }), 403);
         assert.equal(await patch("admin", "operator", { group_user: "99" }), 403);
         assert.equal(await patch("admin", "operator", { storeCode: STORE_B }), 403);
     });
 
     it("criação respeita perfil e loja", async () => {
-        const body = { email: "a@b", pass: "x", username: "x", storeCode: STORE_A };
+        const body = { email: "a@b", pass: "senha-de-teste", username: "x", storeCode: STORE_A };
         assert.equal(await call("POST", "/users", "admin", { ...body, group_user: "99" }), 403);
         assert.equal(await call("POST", "/users", "admin", { ...body, storeCode: STORE_B }), 403);
         assert.equal(await call("POST", "/users", "operator", body), 403);
@@ -206,7 +207,7 @@ describe("autenticação", () => {
         const revoke = { tokenVersion: 1 };
         await call("PATCH", `/users/${users.operator.id}`, "admin", { username: "x" });
         assert.equal(updates[0].data.$inc, undefined);
-        await call("PATCH", `/users/${users.operator.id}`, "admin", { pass: "nova" });
+        await call("PATCH", `/users/${users.operator.id}`, "admin", { pass: "nova-senha" });
         assert.deepEqual(updates[1].data.$inc, revoke);
         await call("PATCH", `/users/${users.operator.id}`, "admin", { changePassword: true });
         assert.deepEqual(updates[2].data.$inc, revoke);
@@ -222,6 +223,44 @@ describe("autenticação", () => {
         } finally {
             process.env.CHAVE_JWT = key;
         }
+    });
+});
+
+describe("senha nova e redefinição", () => {
+    const reset = async (target: keyof typeof users) => {
+        const response = await fetch(`${url}/users/${users[target].id}`, {
+            method: "PATCH",
+            headers: { "content-type": "application/json", authorization: TokenGenerator.generate(users.admin as any) },
+            body: JSON.stringify({ changePassword: true }),
+        });
+        const { dados } = await response.json() as any;
+        return { response, dados };
+    };
+
+    it("exige pelo menos oito caracteres", async () => {
+        const body = { email: "a@b", username: "x", storeCode: STORE_A };
+        assert.equal(await call("POST", "/users", "admin", { ...body, pass: "1234567" }), 406);
+        assert.equal(await call("PATCH", `/users/${users.operator.id}`, "admin", { pass: "1234567" }), 406);
+        assert.equal(await call("PUT", `/users/update_basic_info/${users.operator.id}`, "operator", { newPass: "1234567", confirmationPass: "senha-atual" }), 406);
+        assert.equal(updates.length, 0);
+    });
+
+    it("não aceita repetir a senha atual", async () => {
+        const body = { newPass: "senha-atual", confirmationPass: "senha-atual" };
+        assert.equal(await call("PUT", `/users/update_basic_info/${users.operator.id}`, "operator", body), 400);
+    });
+
+    it("cada redefinição gera uma senha temporária diferente", async () => {
+        const first = await reset("operator");
+        const second = await reset("colleague");
+        assert.equal(first.response.status, 200);
+        assert.equal(first.response.headers.get("cache-control"), "no-store");
+        assert.match(first.dados.temporaryPassword, /^[a-zA-Z2-9]{10}$/);
+        assert.notEqual(first.dados.temporaryPassword, second.dados.temporaryPassword);
+        assert.equal(first.dados.pass, undefined);
+        assert.equal(await verifyPassword(first.dados.temporaryPassword, updates[0].data.pass), true);
+        assert.equal(updates[0].data.changePassword, true);
+        assert.ok(!redact(first.dados).includes(first.dados.temporaryPassword));
     });
 });
 
