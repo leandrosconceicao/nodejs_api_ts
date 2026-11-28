@@ -8,8 +8,6 @@ import z from 'zod';
 import NotFoundError from "../../models/errors/NotFound";
 import mongoose from "mongoose";
 import CashRegisterError from "../../models/errors/CashRegisterError";
-import { checkIfUserExists } from "../users/userController";
-import TokenGenerator from "../../utils/tokenGenerator";
 import PaymentController from "./paymentController";
 import { CASH_REGISTER_COMPARE_VALIDATION, CashRegisterCompare } from "../../models/CashRegisterCompare";
 import { IPrinterSpool, SpoolType } from "../../domain/types/IPrinterSpool";
@@ -19,13 +17,10 @@ class CashRegisterController implements BaseController {
 
     async onNewData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const authUserData = z.object({
-                id: idValidation
-            }).parse(TokenGenerator.verify(req.headers.authorization ?? ""));
             const rawData = cashRegisterCreationValidation.parse(req.body);
-            rawData.created_by = authUserData.id;
-            await checkIfUserExists(rawData.created_by);
-            const cash = await getOpenCashRegister(rawData.created_by);
+            const userId: string = req.autenticatedUser!.id;
+            rawData.created_by = userId;
+            const cash = await getOpenCashRegister(userId);
             if (cash) {
                 throw new CashRegisterError("Usuário já possui caixa em aberto")   
             }
@@ -124,10 +119,7 @@ class CashRegisterController implements BaseController {
     async onUpdateData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
             const id = idValidation.parse(req.params.id);
-            const authUserData = z.object({
-                id: idValidation,
-            }).parse(TokenGenerator.verify(req.headers.authorization ?? ""));
-            const cashIsOpen = await getOpenCashRegister(authUserData.id);
+            const cashIsOpen = await getOpenCashRegister(req.autenticatedUser!.id);
             if (!cashIsOpen) {
                 throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
             }

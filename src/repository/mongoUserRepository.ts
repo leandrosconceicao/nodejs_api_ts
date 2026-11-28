@@ -24,7 +24,8 @@ export default class MongoUserRepository implements IUserRepository {
             _id: userId,
             pass: new PassGenerator(activePassword).build()
         }, {
-            pass: new PassGenerator(newPassword).build()
+            pass: new PassGenerator(newPassword).build(),
+            $inc: { tokenVersion: 1 }
         });
         
         if (updateProcess.modifiedCount == 0) {
@@ -51,7 +52,9 @@ export default class MongoUserRepository implements IUserRepository {
     }
 
     updateUser(id: string, data: Partial<IUsers>): Promise<IUsers | null> {
-        return Users.findByIdAndUpdate(id, data, { new: true });
+        // Trocar a senha encerra as sessões abertas
+        const update = data.pass ? { ...data, $inc: { tokenVersion: 1 } } : data;
+        return Users.findByIdAndUpdate(id, update, { new: true });
     }
 
     async updateUserToken(id: string, token: string): Promise<void> {
@@ -64,6 +67,10 @@ export default class MongoUserRepository implements IUserRepository {
         return Users.find(query).select({
             pass: 0
         })
+    }
+
+    findForAuth(id: string): Promise<IUsers | null> {
+        return Users.findById(id).select({ pass: 0 });
     }
 
     async findOne(id: string): Promise<IUsers> {
@@ -87,7 +94,8 @@ export default class MongoUserRepository implements IUserRepository {
             $set: {
                 deleted: true,
                 updatedBy: updatedById,
-            }
+            },
+            $inc: { tokenVersion: 1 }
         }, {
             new: true
         });

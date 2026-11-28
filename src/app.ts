@@ -10,10 +10,13 @@ import { initializeApp, cert } from "firebase-admin/app";
 import serviceAccount from '../firebase_config.json';
 import * as dotenv from "dotenv";
 import bodyParse from "body-parser";
+import TokenGenerator from "./utils/tokenGenerator";
 
 var app = express();
 
 dotenv.config();
+
+TokenGenerator.assertKey();
 
 const storageDB = process.env.FIREBASESTORAGE;
 const firebaseDb = process.env.FIREBASEDB;

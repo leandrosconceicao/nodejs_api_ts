@@ -3,13 +3,13 @@ import express from "express";
 import Endpoints from "../models/Endpoints";
 import CategoryController from "../controllers/products/categoriesController";
 import paginationAndFilters from "../middlewares/paginationAndFilters";
-import validateToken from "../middlewares/tokenController";
+import { authenticate } from "../middlewares/auth";
 const categoryController = container.resolve(CategoryController);
 
 export default express.Router()
-    .get(Endpoints.categories, validateToken, categoryController.findAll, paginationAndFilters)
-    .get(`${Endpoints.categories}/:id`, validateToken, categoryController.findOne)
-    .post(Endpoints.categories, validateToken, categoryController.add)
-    .put(`${Endpoints.categories}/:id`, validateToken, categoryController.update)
-    .patch(`${Endpoints.categories}/:storeCode`, validateToken, categoryController.updateOrdenation)
-    .delete(`${Endpoints.categories}/:id`, validateToken, categoryController.delete)
+    .get(Endpoints.categories, authenticate, categoryController.findAll, paginationAndFilters)
+    .get(`${Endpoints.categories}/:id`, authenticate, categoryController.findOne)
+    .post(Endpoints.categories, authenticate, categoryController.add)
+    .put(`${Endpoints.categories}/:id`, authenticate, categoryController.update)
+    .patch(`${Endpoints.categories}/:storeCode`, authenticate, categoryController.updateOrdenation)
+    .delete(`${Endpoints.categories}/:id`, authenticate, categoryController.delete)

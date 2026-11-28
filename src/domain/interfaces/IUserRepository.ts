@@ -7,6 +7,8 @@ export default interface IUserRepository {
 
     findOne(id: string) : Promise<IUsers>;
 
+    findForAuth(id: string) : Promise<IUsers | null>;
+
     findAll(query: IUserSearchQuery) : Promise<Array<IUsers>>;
 
     updateUserToken(id: string, token: string) : Promise<void>;
