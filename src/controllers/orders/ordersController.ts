@@ -3,7 +3,7 @@ import {z} from "zod";
 import { booleanStringValidation, idValidation } from "../../utils/defaultValidations";
 import { PeriodQuery } from "../../utils/PeriodQuery";
 import { Request, Response, NextFunction } from "express";
-import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
+import { IOrder, IOrderProduct, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
 import ApiResponse from "../../models/base/ApiResponse";
 import NotFoundError from "../../models/errors/NotFound";
 import fireAndReport from "../../utils/fireAndReport";
@@ -16,6 +16,7 @@ import IUserRepository from "../../domain/interfaces/IUserRepository";
 import { deliveryOrdersSearchValidation, deliveryOrdersUpdateValidation, deliveryOrdersValidation, IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
 import { OrderDto } from "../../domain/dtos/orders/orders_dto";
 import { DeliveryOrderDto } from "../../domain/dtos/orders/delivery_orders_dto";
+import { applyCatalogPrices, assertStorePaymentMethod } from "../../domain/handlers/orders/orderPricing";
 
 export var ObjectId = mongoose.Types.ObjectId;
 
@@ -191,6 +192,10 @@ export default class OrdersController {
         try {
             const rawData = orderValidation.parse(req.body);
 
+            await applyCatalogPrices(rawData.storeCode, rawData.products as IOrderProduct[]);
+
+            await assertStorePaymentMethod(rawData.storeCode, rawData.paymentMethod);
+
             const order = await this.orderRepository.createOrder(rawData as IOrder);
 
             const updatedOrder = await this.orderRepository.findOne(`${order._id}`)
@@ -293,6 +298,9 @@ export default class OrdersController {
                 ...req.body
             }
             const data = deliveryOrdersValidation.parse(body);
+
+            // Todo pedido de delivery nasce pendente, aguardando o aceite da loja
+            data.status = OrderStatus.pending;
 
             const orderRequest = await this.orderRepository.requestDeliveryOrder(data as IDeliveryOrder);
 
