@@ -51,6 +51,12 @@ export const requireRole = (...roles: IUsers["group_user"][]) =>
         next(role && roles.includes(role) ? undefined : new ForbiddenAcessError());
     };
 
+/** Exige administrador apenas quando a requisição atende à condição. */
+export const adminWhen = (applies: (req: Request) => boolean) => {
+    const check = requireRole("1", "99");
+    return (req: Request, res: Response, next: NextFunction) => applies(req) ? check(req, res, next) : next();
+};
+
 export const adminOnly = [authenticate, requireRole("1", "99")];
 
 export const superUserOnly = [authenticate, requireRole("99")];

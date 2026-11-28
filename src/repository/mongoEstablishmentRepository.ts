@@ -105,7 +105,8 @@ export default class MongoEstablishmentRespository implements IEstablishmentRepo
         
         if (!store?.maxDiscountAllowed) return;
 
-        if ( discount > store.maxDiscountAllowed)
+        // O desconto chega em percentual (5 = 5%) e o limite é gravado como fração (0.05)
+        if (discount > store.maxDiscountAllowed * 100 + 1e-9)
             throw new BadRequestError(`Desconto solicitado é maior que o permitido.`)
     }
 

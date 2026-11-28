@@ -207,7 +207,7 @@ const orderValidation = z.object({
   status: z.enum(['pending', 'cancelled', 'finished', 'onTheWay']).default("pending"),
   discount: z.number().nonnegative({
     message: "Informe um valor entre 0 e 100"
-}).default(0.0),
+}).max(100, { message: "Informe um valor entre 0 e 100" }).default(0.0),
   products: z.array(orderProductValidation).nonempty(),
   client: z.object({
     cgc: z.string().optional(),

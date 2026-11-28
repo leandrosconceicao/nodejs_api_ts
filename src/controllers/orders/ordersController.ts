@@ -250,7 +250,7 @@ export default class OrdersController {
             const body = z.object({
                 discount: z.number().nonnegative({
                     message: "Informe um valor entre 0 e 100"
-                })
+                }).max(100, { message: "Informe um valor entre 0 e 100" })
             }).parse(req.body);
 
             const updateOrder = await this.orderRepository.applyDiscount(orderId, body.discount, req.autenticatedUser?.id);            
