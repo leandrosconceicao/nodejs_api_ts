@@ -1,16 +1,13 @@
 import z from 'zod';
 import mongoose from "mongoose";
 import { idValidation } from '../utils/defaultValidations';
-import PassGenerator from "../utils/passGenerator";
 import MongoId from './custom_types/mongoose_types';
 import { IEstablishments } from './Establishments';
 var ObjectId = mongoose.Schema.Types.ObjectId;
 
 const userValidaton = z.object({
     email: z.string(),
-    pass: z.string().transform((pass) => {
-        return new PassGenerator(pass).build();
-    }),
+    pass: z.string(),
     deleted: z.boolean().optional(),
     group_user: z.enum([
             "1", "2", "99"

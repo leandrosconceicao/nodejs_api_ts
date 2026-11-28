@@ -12,7 +12,7 @@ import { Orders } from "../src/models/Orders";
 import Apps from "../src/models/Apps";
 import { establishmentUpdateValidation } from "../src/models/Establishments";
 import TokenGenerator from "../src/utils/tokenGenerator";
-import PassGenerator from "../src/utils/passGenerator";
+import crypto from "crypto";
 import fireAndReport from "../src/utils/fireAndReport";
 import redact from "../src/utils/redact";
 
@@ -22,7 +22,7 @@ const MISSING_ID = "cccccccccccccccccccccccc";
 
 const makeUser = (id: string, group_user: "1" | "2" | "99", storeCode = STORE_A, extra = {}) => ({
     id, _id: id, group_user, storeCode, isActive: true, username: id, email: `${id}@teste`,
-    pass: new PassGenerator("senha-atual").build(), changePassword: false, updatedBy: "", ...extra,
+    pass: crypto.scryptSync("senha-atual", "salt", 64).toString("hex"), changePassword: false, updatedBy: "", ...extra,
 });
 
 const users = {

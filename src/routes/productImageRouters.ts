@@ -6,7 +6,7 @@ import ProductImageController from "../controllers/products/images/productImageC
 import { authenticate } from "../middlewares/auth";
 import { sameStore } from "../middlewares/storeAccess";
 
-const upload = multer()
+const upload = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 1 } })
 
 const productImageCtrl = container.resolve(ProductImageController);
 

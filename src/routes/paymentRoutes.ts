@@ -12,6 +12,7 @@ import { Users } from "../models/Users";
 import { CashRegister } from "../models/CashRegister";
 import { PaymentMethods } from "../models/PaymentMethods";
 import { Payments } from "../models/Payments";
+import { publicReadLimit } from "../middlewares/rateLimits";
 
 const paymentMethodsCtrl = container.resolve(PaymentMethodsController);
 const cashRegisterCtrl = container.resolve(CashRegisterController);
@@ -24,7 +25,7 @@ export default express.Router()
     .patch(`${Endpoints.payments}/cash_register/:id`, authenticate, ownRecords(CashRegister, (req) => req.params.id), cashRegisterCtrl.onUpdateData)
     .delete(`${Endpoints.payments}/cash_register/:id`, authenticate, ownRecords(CashRegister, (req) => req.params.id), ownRecords(CashRegister, (req) => req.body?.cashId), cashRegisterCtrl.onDeleteData)
     .post(`${Endpoints.payments}/payment_methods`, adminOnly, sameStore((req) => req.body?.storeCode), ownRecords(Users, (req) => req.body?.created_by), paymentMethodsCtrl.onNewData)
-    .get(`${Endpoints.payments}/payment_methods`, paymentMethodsCtrl.onFindAll)
+    .get(`${Endpoints.payments}/payment_methods`, publicReadLimit, paymentMethodsCtrl.onFindAll)
     .get(`${Endpoints.payments}/payment_methods/:id`, adminOnly, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.getUserCash)
     .patch(`${Endpoints.payments}/payment_methods/:id`, adminOnly, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.onUpdateData)
     .delete(`${Endpoints.payments}/payment_methods/:id`, adminOnly, ownRecords(PaymentMethods, (req) => req.params.id), paymentMethodsCtrl.onDeleteData)

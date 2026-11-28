@@ -5,12 +5,13 @@ import paginationAndFilters from "../middlewares/paginationAndFilters";
 import { container } from "tsyringe";
 import { authenticate, adminOnly, superUserOnly } from "../middlewares/auth";
 import { sameStore } from "../middlewares/storeAccess";
+import { publicReadLimit } from "../middlewares/rateLimits";
 
 const establishmentController = container.resolve(EstablishmentsController);
 
 export default Router()
     .get(Endpoints.establishments, authenticate, sameStore((req) => req.query.storeCode, { optional: true }), establishmentController.findAll, paginationAndFilters)
-    .get(`${Endpoints.establishments}/:id`, establishmentController.findOne)
+    .get(`${Endpoints.establishments}/:id`, publicReadLimit, establishmentController.findOne)
     .post(Endpoints.establishments, superUserOnly, establishmentController.add)
     .delete(`${Endpoints.establishments}/:id`, superUserOnly, establishmentController.delete)
     .put(`${Endpoints.establishments}/:id`, adminOnly, sameStore((req) => req.params.id), establishmentController.put, establishmentController.sendToFirebase)
