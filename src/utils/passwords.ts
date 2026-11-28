@@ -1,4 +1,18 @@
 import crypto from "crypto";
+import { z } from "zod";
+
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** Vale para senhas novas. As já cadastradas continuam aceitas no login. */
+export const newPasswordValidation = z.string()
+    .min(MIN_PASSWORD_LENGTH, { message: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres` });
+
+// Sem caracteres que se confundem ao ditar ou copiar (0/O, 1/l/I)
+const TEMPORARY_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TEMPORARY_LENGTH = 10;
+
+export const generateTemporaryPassword = () =>
+    Array.from({ length: TEMPORARY_LENGTH }, () => TEMPORARY_ALPHABET[crypto.randomInt(TEMPORARY_ALPHABET.length)]).join("");
 
 // Formato atual: s2$<salt>$<hash>. O anterior é só o hash, gerado com o salt fixo "salt".
 const PREFIX = "s2$";
