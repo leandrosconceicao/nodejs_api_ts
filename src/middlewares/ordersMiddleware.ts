@@ -9,7 +9,6 @@ import { IDeliveryOrder } from "../domain/types/IDeliveryOrder";
 import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import IUserRepository from "../domain/interfaces/IUserRepository";
 import mongoose from "mongoose";
-import { Payments } from "../models/Payments";
 import { IProductRepository } from "../domain/interfaces/IProductRepository";
 
 var ObjectId = mongoose.Types.ObjectId;
@@ -135,26 +134,12 @@ export class OrdersMiddleware {
                     deliveryTax: deliveryOrder.deliveryTax,
                 }
 
-                order = await this.orderRepository.createOrder(order as IOrder)
-
-                deliveryOrder = await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
-                    orderId: order._id,
-                });
+                order = await this.orderRepository.acceptDeliveryOrder(deliveryOrder._id?.toString() ?? "", order as IOrder);
 
                 req.result = order;
 
                 next();
                 return;
-            }
-            if (deliveryOrder.status === OrderStatus.finished) {
-                const payment = new Payments({
-                    storeCode: deliveryOrder.storeCode,
-                    orderId: deliveryOrder.orderId,
-                    method: deliveryOrder.paymentMethod,
-                    total: deliveryOrder.subTotal
-                });
-
-                await payment.save();
             }
             return ApiResponse.success().send(res);
         } catch (e) {

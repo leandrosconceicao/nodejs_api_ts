@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Server } from "node:http";
 import express from "express";
+import mongoose from "mongoose";
 import { container } from "tsyringe";
 import router from "../src/routes/index";
 import SpoolHandler from "../src/domain/handlers/spoolHandler";
@@ -54,6 +55,7 @@ before(() => {
     mock.method(Orders, "find", async () => orders);
     mock.method(Payments, "find", () => ({ populate: async () => payments }));
     mock.method(CashRegister, "findById", async () => cash);
+    mock.method(mongoose.connection, "transaction", async (work: any) => work(undefined));
     mock.method(CashRegister, "findOneAndUpdate", async (filter: any, data: any) => {
         if (cash.status !== filter.status) return null;
         writes.push(data);

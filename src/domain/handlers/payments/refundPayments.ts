@@ -1,4 +1,4 @@
-import mongoose, { ClientSession } from "mongoose";
+import { ClientSession } from "mongoose";
 import { Payments } from "../../../models/Payments";
 
 /**
@@ -28,7 +28,3 @@ export async function refundPayments(filter: object, userId: string, session: Cl
         refunded++;
     }
 }
-
-/** Executa em transação: ou tudo é gravado, ou nada. Exige replica set (padrão no Atlas). */
-export const inTransaction = <T>(work: (session: ClientSession) => Promise<T>): Promise<T> =>
-    mongoose.connection.transaction(work);

@@ -10,7 +10,6 @@ import AccountHandler from "../domain/handlers/orders/accountHandler";
 import FrontDeskHandler from "../domain/handlers/orders/frontDeskHandler";
 import WithdrawHandler from "../domain/handlers/orders/withdrawHandler";
 import IOrderHandler from "../domain/interfaces/IOrderHandler";
-import Counters from "../models/Counters";
 import BadRequestError from "../models/errors/BadRequest";
 import IAccountRepository from "../domain/interfaces/IAccountRepository";
 import { IDeliveryOrder, IDeliveryOrderAggregated, ISearchDeliveryOrder } from "../domain/types/IDeliveryOrder";
@@ -21,7 +20,10 @@ import { DeliveryHandler } from "../domain/handlers/orders/deliveryHandler";
 import { PeriodQuery } from "../utils/PeriodQuery";
 import { DeliveryOrderDto } from "../domain/dtos/orders/delivery_orders_dto";
 import { applyCatalogPrices, assertStorePaymentMethod } from "../domain/handlers/orders/orderPricing";
-import { inTransaction, refundPayments } from "../domain/handlers/payments/refundPayments";
+import { refundPayments } from "../domain/handlers/payments/refundPayments";
+import { inTransaction } from "../utils/transaction";
+import { ClientSession } from "mongoose";
+import { Payments } from "../models/Payments";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -88,13 +90,38 @@ export default class MongoOrderRepository implements IOrderRepository {
         
         if (data.status) update.status = data.status;
         
-        const updatedOrder = await DeliveryOrders.findOneAndUpdate({_id: deliveryOrder._id,}, update, {new: true})
+        // A condição de status é repetida na gravação: outra requisição pode ter encerrado o pedido
+        const filter = {
+            _id: deliveryOrder._id,
+            status: { $nin: [OrderStatus.cancelled, OrderStatus.finished] }
+        };
         
-        if (!updatedOrder) {
-            throw new NotFoundError("Pedido não localizado");
-        }
+        const apply = async (session?: ClientSession) => {
+            const updatedOrder = await DeliveryOrders.findOneAndUpdate(filter, update, { new: true, session })
+            
+            if (!updatedOrder) {
+                throw new BadRequestError(`Status do pedido não permite alterações`);
+            }
 
-        return updatedOrder;
+            return updatedOrder;
+        };
+
+        if (data.status !== OrderStatus.finished)
+            return apply();
+
+        // A finalização e o pagamento são gravados juntos, uma única vez
+        return inTransaction(async (session) => {
+            const finished = await apply(session);
+
+            await new Payments({
+                storeCode: finished.storeCode,
+                orderId: finished.orderId,
+                method: finished.paymentMethod,
+                total: finished.subTotal
+            }).save({ session });
+
+            return finished;
+        });
 
     }
 
@@ -307,7 +334,25 @@ export default class MongoOrderRepository implements IOrderRepository {
         }
     }
 
-    createOrder = async (data: IOrder): Promise<IOrder> => {
+    /** Cria o pedido do delivery aceito e o vincula, sem permitir um segundo aceite. */
+    acceptDeliveryOrder(deliveryOrderId: string, data: IOrder): Promise<IOrder> {
+        return inTransaction(async (session) => {
+            const order = await this.createOrder(data, session);
+
+            const linked = await DeliveryOrders.updateOne(
+                { _id: deliveryOrderId, orderId: null },
+                { orderId: order._id },
+                { session },
+            );
+
+            if (!linked.modifiedCount)
+                throw new BadRequestError("Pedido já aceito");
+
+            return order;
+        });
+    }
+
+    createOrder = async (data: IOrder, session?: ClientSession): Promise<IOrder> => {
 
         await this.establishmentRepository.checkOpening(data.storeCode.toString(), data.orderType || OrderType.frontdesk);
         
@@ -315,7 +360,7 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         await this.productRepository.validateProducts(data.storeCode.toString(), data.products);
 
-        let handler = this.getInstance(data);
+        let handler = this.getInstance(data, session);
 
         return handler.create();
     }
@@ -442,7 +487,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         })
     }
 
-    private getInstance = (data: IOrder) : IOrderHandler => {
+    private getInstance = (data: IOrder, session?: ClientSession) : IOrderHandler => {
         switch (data.orderType) {
             case OrderType.frontdesk: 
                 return new FrontDeskHandler(data);
@@ -451,39 +496,9 @@ export default class MongoOrderRepository implements IOrderRepository {
             case OrderType.withdraw:
                 return new WithdrawHandler(data);
             case OrderType.delivery:
-                return new DeliveryHandler(data);
+                return new DeliveryHandler(data, session);
             default:
                 throw new Error("Not Implemented")
         }
-    }
-
-    async updateId(id: string, storeCode: string) {
-        let count = 0;
-        let counter = await Counters.findOne({
-            storeCode: new ObjectId(storeCode)
-        });
-        if (!counter) {
-            count += 1;
-        } else {
-            const value = counter;
-            const now = new Date();
-            if (value.createDate?.toLocaleDateString() !== now.toLocaleDateString()) {
-                count += 1;
-            } else {
-                count = (value?.seq_value ?? 0.0) + 1;
-            }
-        }
-        await Promise.all([
-            Orders.findByIdAndUpdate(id, {
-                pedidosId: count
-            }),
-            Counters.updateMany({
-                storeCode: new ObjectId(storeCode)
-            }, {
-                seq_value: count, createDate: new Date()
-            }, {
-                upsert: true
-            })
-        ]);
     }
 }

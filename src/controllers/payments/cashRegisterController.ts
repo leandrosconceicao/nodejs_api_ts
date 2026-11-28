@@ -11,6 +11,7 @@ import CashRegisterError from "../../models/errors/CashRegisterError";
 import PaymentController from "./paymentController";
 import { CASH_REGISTER_COMPARE_VALIDATION, CashRegisterCompare } from "../../models/CashRegisterCompare";
 import { IPrinterSpool, SpoolType } from "../../domain/types/IPrinterSpool";
+import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
 
 class CashRegisterController implements BaseController {
@@ -28,7 +29,8 @@ class CashRegisterController implements BaseController {
             await data.save();
             return ApiResponse.success(data, 201).send(res)
         } catch (e) {
-            next(e);
+            // Índice único: outra requisição abriu o caixa entre a consulta e a gravação
+            next((e as any).code === 11000 ? new CashRegisterError("Usuário já possui caixa em aberto") : e);
         }
     }
     async onFindAll(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -102,19 +104,25 @@ class CashRegisterController implements BaseController {
 
             await findCashRegister(id);
 
-            // O filtro por status impede fechar o mesmo caixa duas vezes
-            const process = await CashRegister.findOneAndUpdate({
-                _id: id,
-                status: "open",
-            }, {
-                status: "closed",
-                closedAt: new Date(),
-            })
-            if (!process) {
-                throw new CashRegisterError("Caixa já está fechado");
-            }
-            const cashCompare = new CashRegisterCompare(compareData);
-            await cashCompare.save();
+            // O fechamento e o confronto são gravados juntos
+            const process = await inTransaction(async (session) => {
+                // O filtro por status impede fechar o mesmo caixa duas vezes
+                const closed = await CashRegister.findOneAndUpdate({
+                    _id: id,
+                    status: "open",
+                }, {
+                    status: "closed",
+                    closedAt: new Date(),
+                }, { session });
+
+                if (!closed) {
+                    throw new CashRegisterError("Caixa já está fechado");
+                }
+
+                await new CashRegisterCompare(compareData).save({ session });
+
+                return closed;
+            });
             req.result = <IPrinterSpool>{
                 type: SpoolType.cashRegister,
                 storeCode: process.storeCode,

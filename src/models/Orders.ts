@@ -9,7 +9,7 @@ import { IAccount } from "./Accounts";
 import { IEstablishments } from "./Establishments";
 import { IPayment } from "./Payments";
 import { DateQuery } from "../utils/PeriodQuery";
-import Counters from "./Counters";
+import { nextOrderNumber } from "./Counters";
 import { IDeliveryOrder } from "../domain/types/IDeliveryOrder";
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -88,37 +88,11 @@ orderSchema.pre("save", function() {
   }
 })
 
-orderSchema.post("save", async function (doc, next) {
-  let count = 0;
-  let counter = await Counters.findOne({
-      storeCode: doc.storeCode
-  });
-  if (!counter) {
-      count += 1;
-  } else {
-      const now = new Date();
-      if (counter?.createDate?.toLocaleDateString() !== now.toLocaleDateString()) {
-          count += 1;
-      } else {
-          count = (counter?.seq_value ?? 0) + 1;
-      }
-  }
-  await Promise.all([
-      Orders.findByIdAndUpdate(doc._id.toString(), {
-          pedidosId: count
-      }, {
-        new: true
-      }),
-      Counters.updateMany({
-          storeCode: doc.storeCode
-      }, {
-          seq_value: count, 
-          createDate: new Date()
-      }, {
-          upsert: true
-      })
-  ]);
-  next();
+// Fica fora da transação do pedido: evita conflito entre pedidos simultâneos,
+// ao custo de um número sem uso se a gravação falhar
+orderSchema.pre("save", async function () {
+  if (this.isNew)
+    this.pedidosId = await nextOrderNumber(this.storeCode);
 })
 
 orderSchema.virtual("userCreate", {

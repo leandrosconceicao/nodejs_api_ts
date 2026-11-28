@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { container } from "tsyringe";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
-import { inTransaction, refundPayments } from "../src/domain/handlers/payments/refundPayments";
+import { refundPayments } from "../src/domain/handlers/payments/refundPayments";
+import { inTransaction } from "../src/utils/transaction";
 import { Orders } from "../src/models/Orders";
 import { Payments } from "../src/models/Payments";
 
@@ -26,7 +27,7 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
     const refund = (filter: object) => inTransaction((session) => refundPayments(filter, String(user), session));
 
     before(async () => {
-        await mongoose.connect(url!);
+        await mongoose.connect(url!, { dbName: "refund_test" });
         await Promise.all([Payments.init(), Orders.init()]);
     });
 
