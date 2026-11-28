@@ -17,6 +17,7 @@ import { CashRegisterMovements } from "../src/models/CashRegisterMovement";
 import { Establishments } from "../src/models/Establishments";
 import { orderValidation } from "../src/models/Orders";
 import { Orders } from "../src/models/Orders";
+import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { Payments } from "../src/models/Payments";
 import { Users } from "../src/models/Users";
 import TokenGenerator from "../src/utils/tokenGenerator";
@@ -118,6 +119,15 @@ describe("reabertura de conta", () => {
     it("operador ainda edita sem mudar o status", async () => {
         accountStatus = "closed";
         assert.equal(await call("PUT", `/accounts/${ID}`, "owner", { description: "x" }), 200);
+    });
+});
+
+describe("taxa de serviço da conta", () => {
+    it("é alterada somente nos pedidos de conta", async () => {
+        let used: any;
+        mock.method(Orders, "updateMany", async (filter: any) => { used = filter; return { modifiedCount: 1 }; });
+        await container.resolve<IOrderRepository>("IOrderRepository").manageTipValue(STORE, ID, false);
+        assert.equal(used.orderType, "account");
     });
 });
 

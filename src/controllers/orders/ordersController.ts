@@ -192,7 +192,7 @@ export default class OrdersController {
         try {
             const rawData = orderValidation.parse(req.body);
 
-            await applyCatalogPrices(rawData.storeCode, rawData.products as IOrderProduct[]);
+            await applyCatalogPrices(rawData.storeCode, rawData.products as IOrderProduct[], rawData.orderType);
 
             await assertStorePaymentMethod(rawData.storeCode, rawData.paymentMethod);
 

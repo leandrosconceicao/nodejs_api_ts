@@ -142,7 +142,7 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         order.deliveryTax = deliveryDiscrict.value;
 
-        await applyCatalogPrices(order.storeCode.toString(), order.products);
+        await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
         
         return DeliveryOrders.create(order);
     }
@@ -322,7 +322,8 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         const updateResult = await Orders.updateMany({
             accountId: accountId,
-            storeCode: storeCode
+            storeCode: storeCode,
+            orderType: OrderType.account
         }, {
             $set: {
                 "products.$[].tipValue": enabledTip ? store.tipValue : 0
