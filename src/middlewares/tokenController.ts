@@ -67,6 +67,9 @@ export class TokenController {
         if (!user)
             throw new NotFoundError('Usuário não localizado')
 
+        if (user.deleted)
+            throw new UnauthorizedError("Sessão inválida")
+
         if (!user.isActive)
             throw new ForbiddenAcessError("Usuário não está ativo")
 

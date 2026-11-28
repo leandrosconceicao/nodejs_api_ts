@@ -1,12 +1,37 @@
 name: Deploy to Google App Engine PROD
 
 on:
-    pull_request: 
-      branches: 
+    push:
+      branches:
+        ["main"]
+    pull_request:
+      branches:
         ["main"]
 
 jobs:
+    verify:
+        runs-on: ubuntu-latest
+
+        steps:
+          - name: Checkout code
+            uses: actions/checkout@v4
+
+          - uses: actions/setup-node@v4
+            with:
+              node-version: 24
+              cache: npm
+
+          - name: Create placeholder firebase.json file
+            run: echo '{}' > firebase_config.json
+
+          - run: npm ci
+          - run: npm run build
+          - run: npm test
+
     deploy:
+        needs: verify
+        # Publica somente após o merge; pull requests apenas validam
+        if: github.event_name == 'push'
         runs-on: ubuntu-latest
 
         steps:

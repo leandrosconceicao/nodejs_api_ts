@@ -63,7 +63,7 @@ const establishmentUpdateValidation = z.object({
         type: z.string().default("Point"),
         coordinates: z.array(z.number()),
     }).optional(),
-    tipValue: z.number().default(0.0),
+    tipValue: z.number().optional(),
     maxDiscountAllowed: MAX_DISCOUNT_VALUE.optional(),
     printEnabled: z.boolean().optional()
 });

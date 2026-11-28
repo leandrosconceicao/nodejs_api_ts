@@ -4,6 +4,7 @@ import {getStorage, getDownloadURL} from "firebase-admin/storage";
 import { getDatabase, Reference } from "firebase-admin/database";
 import {getMessaging} from "firebase-admin/messaging";
 import ErrorAlerts from "../errorAlerts";
+import fireAndReport from "../fireAndReport";
 import ISpoolHandler from "../../domain/interfaces/ISpoolHandler";
 import { IPrinterSpool } from "../../domain/types/IPrinterSpool";
 import { Message } from "firebase-admin/messaging";
@@ -38,14 +39,14 @@ export default class CloudService implements ICloudService {
     ) {}
     async removePreparationOrder(order: IOrder): Promise<void> {
         const db = getDatabase();
-        (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).remove()
+        await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).remove()
     }
 
     async updateWithdrawOrder(order: IOrder): Promise<void> {
         if (order.orderType === OrderType.withdraw) {
             const parsedOrder = this.handlerOrder(order);
             const db = getDatabase();
-            (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).update(parsedOrder)
+            await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).update(parsedOrder)
         }
     }
 
@@ -53,14 +54,14 @@ export default class CloudService implements ICloudService {
         if (order.orderType === OrderType.withdraw) {
             const parsedOrder = this.handlerOrder(order);
             const db = getDatabase();
-            (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).set(parsedOrder)
+            await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).set(parsedOrder)
         }  
     }
 
     async addPreparationOrder(order: IOrder): Promise<void> {
         const parsedOrder = this.handlerOrder(order);
         const db = getDatabase();
-        (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).set(parsedOrder)
+        await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).set(parsedOrder)
     }
 
     async notifyMultipleUsers(messages: INotification[]): Promise<void> {
@@ -91,7 +92,7 @@ export default class CloudService implements ICloudService {
         if (values) {
             const value = Object.entries(values).find((data) => (data[1] as IPrinterSpool).orderId === id)
             if (value?.length) {
-                ref.child(value[0]).remove();
+                await ref.child(value[0]).remove();
             }
         }
     }
@@ -130,9 +131,7 @@ export default class CloudService implements ICloudService {
         } else {
             ref = db.ref(`${data.storeCode}`)
         }
-        ref.child(SPOOL_PATH).push(data, (error) => {
-            if (error) throw error;
-        })
+        fireAndReport(Promise.resolve(ref.child(SPOOL_PATH).push(data)));
         return data;
     }
 
@@ -287,13 +286,11 @@ export default class CloudService implements ICloudService {
 
         const ref = (isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode)).child(DELIVERY_PATH);
 
-        ref.child(order._id!.toString()).set({
+        await ref.child(order._id!.toString()).set({
             _id: order._id!.toString(),
             storeCode: order.storeCode.toString(),
             createdAt: order.createdAt?.toISOString(),
             status: order.status,
-        }, (error) => {
-            if (error) throw error;
         })
     }
 
@@ -301,7 +298,7 @@ export default class CloudService implements ICloudService {
 
         if (!data?.services) return;
 
-        this.establishmentEventNotify(storeCode, new Date());
+        await this.establishmentEventNotify(storeCode, new Date());
     }
 
     
@@ -310,7 +307,7 @@ export default class CloudService implements ICloudService {
 
         const ref = isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode);
 
-        ref.child(ESTABLISHMENT_PARAMETERS_PATH).update({
+        await ref.child(ESTABLISHMENT_PARAMETERS_PATH).update({
             deliveryIdEvent: date.toISOString()
         })
     }

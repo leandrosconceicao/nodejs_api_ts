@@ -8,6 +8,7 @@ import { container } from "tsyringe";
 import adminTokenValidation from "../middlewares/adminTokenValidation";
 import { PrinterSpoolMiddleware } from "../middlewares/printerSpoolMiddleware";
 import { OrdersMiddleware } from '../middlewares/ordersMiddleware';
+import cronSecretValidation from "../middlewares/cronSecretValidation";
 
 
 const orderController = container.resolve(OrdersController);
@@ -29,4 +30,4 @@ export default express.Router()
     .post(`${Endpoints.orders}/delivery_orders/:storeCode`, orderController.requestDeliveryOrders, orderMiddleware.sendDeliveryOrderNotification, orderMiddleware.sendDataToFirebase)
     .patch(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, tokenController.userValidation, orderController.updateDeliveryOrder, orderController.sendDataToFirebaseMiddleware, orderMiddleware.manageDeliveryOrder, orderMiddleware.addPreparationOrder, spoolMiddleware.printerSpoolMiddleware)
     .delete(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, orderController.cancelDeliveryOrder)
-    .delete("/clean_orders_preparation", orderController.checkPreparationOrders)
+    .delete("/clean_orders_preparation", cronSecretValidation, orderController.checkPreparationOrders)

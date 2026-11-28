@@ -12,6 +12,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/app.ts",
+    "test": "node --import tsx --test test/*.test.ts",
     "prestart": "npm install",
     "start": "node build/src/app.js",
     "compile": "tsc -p .",

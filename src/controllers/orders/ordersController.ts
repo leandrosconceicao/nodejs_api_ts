@@ -5,6 +5,8 @@ import { PeriodQuery } from "../../utils/PeriodQuery";
 import { Request, Response, NextFunction } from "express";
 import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
 import ApiResponse from "../../models/base/ApiResponse";
+import NotFoundError from "../../models/errors/NotFound";
+import fireAndReport from "../../utils/fireAndReport";
 import LogsController from "../logs/logsController";
 import { autoInjectable, inject } from "tsyringe";
 import IEstablishmentRepository from "../../domain/interfaces/IEstablishmentRepository";
@@ -12,7 +14,6 @@ import IOrderRepository from "../../domain/interfaces/IOrderRepository";
 import ICloudService from "../../domain/interfaces/ICloudService";
 import IUserRepository from "../../domain/interfaces/IUserRepository";
 import { deliveryOrdersSearchValidation, deliveryOrdersUpdateValidation, deliveryOrdersValidation, IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
-import ErrorAlerts from "../../utils/errorAlerts";
 import { OrderDto } from "../../domain/dtos/orders/orders_dto";
 import { DeliveryOrderDto } from "../../domain/dtos/orders/delivery_orders_dto";
 
@@ -134,6 +135,9 @@ export default class OrdersController {
             const id = idValidation.parse(req.params.id);
 
             const process = await this.orderRepository.delete(id, req.autenticatedUser?.id);
+
+            if (!process)
+                throw new NotFoundError("Pedido não localizado");
             
             req.result = process;
             
@@ -386,7 +390,7 @@ export default class OrdersController {
                 info = process?.client?.name ? `cliente: ${process?.client?.name}` : 'cliente não informado'
             }
             info += `${isReady ? '' : ', status de preparação foi revertido, verique com o balcão o status do pedido'}`;
-            this.cloudService.notifyUsers(user?.token?.toString(), "Preparação de pedido", `Atenção, pedido: ${process.pedidosId} ${isReady ? 'está pronto' : 'não está pronto'}, ${info}`);
+            fireAndReport(this.cloudService.notifyUsers(user?.token?.toString(), "Preparação de pedido", `Atenção, pedido: ${process.pedidosId} ${isReady ? 'está pronto' : 'não está pronto'}, ${info}`));
         }
     }
 
@@ -405,13 +409,8 @@ export default class OrdersController {
 
     sendDataToFirebaseMiddleware = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
-        try {
-            await this.cloudService.addDeliveryOrder(order.storeCode.toString(), order);
-        } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e as any)
-        } finally {
-            next();
-        }
+        fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
+        next();
     }
 
     getClientOrders = async (req: Request, res: Response, next: NextFunction) => {
