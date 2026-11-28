@@ -9,8 +9,8 @@ import errorCatcher from "./middlewares/errorCatcher";
 import { initializeApp, cert } from "firebase-admin/app";
 import serviceAccount from '../firebase_config.json';
 import * as dotenv from "dotenv";
-import bodyParse from "body-parser";
 import TokenGenerator from "./utils/tokenGenerator";
+import { defaultBody } from "./middlewares/bodyLimits";
 
 var app = express();
 
@@ -37,9 +37,7 @@ app.use(function (req, res, next) {
     }
     next();
 });
-app.use(bodyParse.json({
-    limit: "200mb"
-}))
+app.use(defaultBody)
 
 router(app);
 

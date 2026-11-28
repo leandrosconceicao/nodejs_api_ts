@@ -4,7 +4,6 @@ import mongoose from "mongoose";
 var ObjectId = mongoose.Types.ObjectId;
 import { NextFunction, Request, Response } from "express";
 import ApiResponse from "../../models/base/ApiResponse";
-import PassGenerator from "../../utils/passGenerator";
 import TokenGenerator from "../../utils/tokenGenerator";
 import { booleanStringValidation, idValidation } from "../../utils/defaultValidations";
 import { DELETED_SEARCH } from "../../models/base/MongoDBFilters";
@@ -18,6 +17,7 @@ import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
 import { scopedStore } from "../../domain/policies/storePolicy";
+import { hashPassword, verifyPassword } from "../../utils/passwords";
 
 dotenv.config();
 @autoInjectable()
@@ -33,6 +33,8 @@ class UserController {
       const data = userValidaton.parse(req.body);
 
       assertCanCreateUser(req.autenticatedUser!, data);
+
+      data.pass = await hashPassword(data.pass);
 
       const users = await this.userRepository.addUser(data as IUsers);
 
@@ -69,10 +71,10 @@ class UserController {
       assertCanPatchUser(req.autenticatedUser!, await this.userRepository.findOne(id), user);
 
       if (user.pass) {
-        user.pass = new PassGenerator(user.pass).build();
+        user.pass = await hashPassword(user.pass);
       }
       if (user.changePassword) {
-        user.pass = new PassGenerator(process.env.RECOVERY_PASSWORD!).build();
+        user.pass = await hashPassword(process.env.RECOVERY_PASSWORD!);
       }
 
       const updatedUser = await this.userRepository.updateUser(id, user as IUsers);
@@ -106,14 +108,14 @@ class UserController {
       if (data.newPass && !data.confirmationPass)
         throw new BadRequestError("Informe a senha atual");
 
-      if (data.confirmationPass && user.pass !== new PassGenerator(data.confirmationPass).build())
+      if (data.confirmationPass && !await verifyPassword(data.confirmationPass, user.pass))
         throw new BadRequestError("Senha atual é inválida");
 
       let userUpdate: Partial<IUsers> = {};
 
       if (data.username) userUpdate.username = data.username;
       if (data.newPass) {
-        userUpdate.pass = new PassGenerator(data.newPass).build();
+        userUpdate.pass = await hashPassword(data.newPass);
         userUpdate.changePassword = false;
       }
 
@@ -211,7 +213,7 @@ class UserController {
         firebaseToken: z.string().optional(),
       }).parse(req.body);
 
-      const users = await this.userRepository.autenticateUser(body.email, new PassGenerator(body.password).build());
+      const users = await this.userRepository.autenticateUser(body.email, body.password);
 
       const authToken = TokenGenerator.generate(users);
 

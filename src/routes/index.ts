@@ -25,7 +25,6 @@ export default (app: express.Application) => {
     })
 
     app.use(
-        express.json(),
         userRoutes,
         establishmentsRoutes,
         productsRoutes,
