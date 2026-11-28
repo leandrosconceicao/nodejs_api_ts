@@ -66,6 +66,8 @@ before(() => {
         updates.push({ id: String(filter._id), data });
         return users.operator;
     });
+    mock.method(Users, "countDocuments", async (filter: any) =>
+        filter._id.$in.filter((id: string) => Object.values(users).some((u) => u.id === id && u.storeCode === filter.storeCode)).length);
     mock.method(Users, "create", async (data: any) => data);
     mock.method(Orders, "findByIdAndUpdate", async () => null);
     mock.method(Orders, "countDocuments", async () => 0);
@@ -132,13 +134,13 @@ describe("permissões de usuários", () => {
 
 describe("pedidos inexistentes", () => {
     it("cancelamento retorna 404 e o servidor continua respondendo", async () => {
-        assert.equal(await call("DELETE", `/orders/${MISSING_ID}`, "admin"), 404);
+        assert.equal(await call("DELETE", `/orders/${MISSING_ID}`, "superUser"), 404);
         assert.equal(await call("GET", "/"), 200);
     });
 
     it("lote de preparação retorna 404", async () => {
         const body = [{ id: MISSING_ID, isReady: true }];
-        assert.equal(await call("PUT", "/orders/set_preparation_batch", "operator", body), 404);
+        assert.equal(await call("PUT", "/orders/set_preparation_batch", "superUser", body), 404);
     });
 
     it("falha em efeito secundário vira alerta, sem rejeição solta", async () => {

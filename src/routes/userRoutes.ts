@@ -5,12 +5,14 @@ import {UserController} from "../controllers/users/userController";
 import {queryRequestMiddleware} from "../middlewares/paginationAndFilters";
 import { container } from "tsyringe";
 import { authenticate, adminOnly } from "../middlewares/auth";
+import { sameStore, ownRecords } from "../middlewares/storeAccess";
+import { Users } from "../models/Users";
 
 const userController = container.resolve(UserController);
 
 export default express.Router()
-    .get(Endpoints.users, authenticate, userController.findAll, queryRequestMiddleware, userController.parsedFindAll)
-    .get(`${Endpoints.users}/:id`,  authenticate, userController.findOne)
+    .get(Endpoints.users, authenticate, sameStore((req) => req.query.storeCode, { optional: true }), userController.findAll, queryRequestMiddleware, userController.parsedFindAll)
+    .get(`${Endpoints.users}/:id`,  authenticate, ownRecords(Users, (req) => req.params.id), userController.findOne)
     .post(Endpoints.users, adminOnly, userController.add)
     .delete(`${Endpoints.users}/:id`, adminOnly, userController.delete)
     .post(Endpoints.authentication, userController.authenticate)

@@ -9,6 +9,7 @@ import { cepValidation, deliveryDistrictValidation, IDeliveryDistrict } from "..
 import ICloudService from "../../domain/interfaces/ICloudService";
 import { EstablishmentResponseDto } from "../../domain/dtos/establishment/establishment_dto";
 import fireAndReport from "../../utils/fireAndReport";
+import { scopedStore } from "../../domain/policies/storePolicy";
 
 @autoInjectable()
 export default class EstablishmentsController {
@@ -26,7 +27,7 @@ export default class EstablishmentsController {
                 storeCode: idValidation.optional()
             }).parse(req.query);
 
-            req.result = this.repository.findAll(query.storeCode);
+            req.result = this.repository.findAll(scopedStore(req.autenticatedUser!, query.storeCode));
             next();
         } catch (e) {
             next(e);
