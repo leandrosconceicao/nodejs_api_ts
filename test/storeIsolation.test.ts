@@ -123,6 +123,8 @@ const foreignStore: Case[] = [
     ["GET", `/reports/establishment_analytic/${STORE_B}`],
     ["GET", `/orders?storeCode=${STORE_B}`],
     ["GET", `/orders/delivery_orders/${STORE_B}`],
+    ["POST", "/orders", { storeCode: STORE_B, orderType: "frontDesk" }],
+    ["DELETE", `/orders/delivery_orders/${STORE_B}/${OWN}`],
     ["PATCH", `/orders/delivery_orders/${STORE_B}/${OWN}`, {}],
 ];
 
@@ -172,6 +174,8 @@ const foreignRecord: Case[] = [
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}&category=${FOREIGN}`],
     ["GET", `/reports/paymentsByCashregister/${FOREIGN}`],
     ["DELETE", `/orders/${FOREIGN}`],
+    ["POST", "/orders", { storeCode: STORE_A, createdBy: FOREIGN }],
+    ["POST", "/orders", { storeCode: STORE_A, accountId: FOREIGN }],
     ["PUT", `/orders/set_preparation/${FOREIGN}`, {}],
     ["PUT", "/orders/set_preparation_batch", [{ id: FOREIGN }]],
     ["PATCH", `/orders/change_seller/${FOREIGN}`, {}],
