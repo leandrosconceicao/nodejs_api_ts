@@ -1,0 +1,92 @@
+import "./setup";
+import "../src/dependencyInjection";
+import { after, before, beforeEach, describe, it, mock } from "node:test";
+import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import { container } from "tsyringe";
+import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
+import { inTransaction, refundPayments } from "../src/domain/handlers/payments/refundPayments";
+import { Orders } from "../src/models/Orders";
+import { Payments } from "../src/models/Payments";
+
+/**
+ * Usa um MongoDB real, pois o que se testa são as transações.
+ * Rode com MONGO_TEST_URL apontando para um replica set descartável.
+ */
+const url = process.env.MONGO_TEST_URL;
+const id = () => new mongoose.Types.ObjectId();
+
+describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
+    const user = id();
+    let order: any, cash: any;
+
+    const payment = (total: number, extra: object = {}) => ({ storeCode: id(), cashRegisterId: cash, method: id(), orderId: order, total, ...extra });
+    const all = () => Payments.find({ orderId: order }).sort({ total: -1 }).lean() as Promise<any[]>;
+    const sum = async () => (await all()).reduce((total, p) => total + p.total, 0);
+    const refund = (filter: object) => inTransaction((session) => refundPayments(filter, String(user), session));
+
+    before(async () => {
+        await mongoose.connect(url!);
+        await Promise.all([Payments.init(), Orders.init()]);
+    });
+
+    after(async () => {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+
+    beforeEach(async () => {
+        mock.restoreAll();
+        await Promise.all([Payments.deleteMany({}), Orders.deleteMany({})]);
+        order = id();
+        cash = id();
+    });
+
+    it("mantém o original e cria o lançamento negativo", async () => {
+        const original: any = await Payments.create(payment(50, { createdAt: new Date("2020-01-01") }));
+        assert.equal(await refund({ _id: original._id }), 1);
+        const [kept, reverse] = await all();
+        assert.equal(String(kept._id), String(original._id));
+        assert.equal(kept.refunded, true);
+        assert.equal(reverse.total, -50);
+        assert.equal(reverse.refunded, true);
+        assert.equal(String(reverse.cashRegisterId), String(cash));
+        assert.equal(String(reverse.userUpdated), String(user));
+        assert.ok(reverse.createdAt > kept.createdAt);
+    });
+
+    it("estornos simultâneos não duplicam o lançamento", async () => {
+        const created = await Payments.create([payment(10), payment(20)]);
+        const filter = { _id: { $in: created.map((p: any) => p._id) } };
+        const counts = await Promise.all([refund(filter), refund(filter), refund(filter)]);
+        assert.equal(counts.reduce((a, b) => a + b, 0), 2);
+        assert.equal((await all()).length, 4);
+        assert.equal(await sum(), 0);
+    });
+
+    const cancel = () => container.resolve<IOrderRepository>("IOrderRepository").delete(String(order), String(user));
+    const createOrder = () => Orders.collection.insertOne({ _id: order, status: "pending", storeCode: id(), products: [] });
+
+    it("cancelar o pedido estorna todos os pagamentos dele, uma única vez", async () => {
+        await createOrder();
+        await Payments.create([payment(30), payment(15)]);
+        await cancel();
+        await cancel();
+        assert.equal((await Orders.findById(order))!.status, "cancelled");
+        assert.equal((await all()).length, 4);
+        assert.equal(await sum(), 0);
+    });
+
+    it("se o estorno falhar, o pedido não é cancelado", async () => {
+        await createOrder();
+        await Payments.create(payment(30));
+        mock.method(Payments, "create", async () => { throw new Error("falha simulada"); });
+        await assert.rejects(cancel(), /falha simulada/);
+        mock.restoreAll();
+        assert.equal((await Orders.findById(order))!.status, "pending");
+        const payments = await all();
+        assert.equal(payments.length, 1);
+        assert.equal(payments[0].refunded, false);
+    });
+
+});

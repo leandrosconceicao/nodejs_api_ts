@@ -33,5 +33,5 @@ export default express.Router()
     .get(`${Endpoints.payments}/:storeCode/:accountId`, authenticate, sameStore((req) => req.params.storeCode), PaymentController.findAllByAccount, paginationAndFilters)
     .get(`${Endpoints.payments}/:id`, authenticate, ownRecords(Payments, (req) => req.params.id), PaymentController.findOne)
     .post(Endpoints.payments, adminOnly, sameStore((req) => req.body?.storeCode), ownRecords(Users, (req) => req.body?.userCreate), ownRecords(Users, (req) => req.body?.userUpdated), ownRecords(Accounts, (req) => req.body?.accountId), ownRecords(PaymentMethods, (req) => req.body?.method), PaymentController.add)
-    .delete(Endpoints.payments, adminOnly, ownRecords(Payments, (req) => req.body?.payments), ownRecords(Users, (req) => req.body?.userId), PaymentController.rollBackPayments)
+    .delete(Endpoints.payments, adminOnly, ownRecords(Payments, (req) => req.body?.payments), PaymentController.rollBackPayments)
 

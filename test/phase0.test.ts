@@ -4,6 +4,7 @@ import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { Server } from "node:http";
 import express from "express";
+import mongoose from "mongoose";
 import Jwt from "jsonwebtoken";
 import router from "../src/routes/index";
 import errorCatcher from "../src/middlewares/errorCatcher";
@@ -71,6 +72,7 @@ before(() => {
         filter._id.$in.filter((id: string) => Object.values(users).some((u) => u.id === id && u.storeCode === filter.storeCode)).length);
     mock.method(Users, "create", async (data: any) => data);
     mock.method(Orders, "findByIdAndUpdate", async () => null);
+    mock.method(mongoose.connection, "transaction", async (work: any) => work(undefined));
     mock.method(Orders, "countDocuments", async () => 0);
     mock.method(Apps, "create", async (data: any) => data);
 

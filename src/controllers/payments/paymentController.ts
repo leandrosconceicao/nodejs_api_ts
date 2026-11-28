@@ -7,6 +7,7 @@ import { getOpenCashRegister } from "./cashRegisterController";
 import { idValidation } from "../../utils/defaultValidations";
 import z from "zod";
 import { Accounts } from "../../models/Accounts";
+import { inTransaction, refundPayments } from "../../domain/handlers/payments/refundPayments";
 var ObjectId = mongoose.Types.ObjectId;
 
 const populateUser = "userCreateDetail";
@@ -75,36 +76,18 @@ export default class PaymentController {
         try {
             const validation = z.object({
                 payments: z.array(idValidation).nonempty(),
-                userId: idValidation
             }).parse(req.body);
 
-            const fetchedPays = await Payments.find({
-                _id: {$in: validation.payments}
-            }).lean();
+            // Quem estorna é o usuário autenticado
+            const userId: string = req.autenticatedUser!.id;
 
-            const filtred = fetchedPays.filter((e) => !e.refunded);
+            const refunded = await inTransaction((session) =>
+                refundPayments({ _id: { $in: validation.payments } }, userId, session));
 
-            if (!filtred.length) {
+            if (!refunded) {
                 return ApiResponse.badRequest("Pagamentos já foram estornados").send(res);
             }
 
-            await Payments.updateMany({
-                refunded: false,
-                _id: {$in: filtred.map((e) => e._id)}
-            }, {
-                $set: {
-                    refunded: true,
-                    userUpdated: new ObjectId(validation.userId),
-                    updateDate: new Date()
-                }
-            });
-            
-            filtred.forEach((e) => {
-                delete e._id;
-                e.total = e.total * (-1);
-                e.refunded = true;
-            });
-            await Payments.insertMany(filtred.map((e) => new Payments(e)));
             return ApiResponse.success().send(res);
         } catch (e) {
             next(e);
