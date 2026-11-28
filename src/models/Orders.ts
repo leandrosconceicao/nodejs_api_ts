@@ -179,7 +179,7 @@ orderSchema.set('toObject', { virtuals: true });
 orderSchema.set('toJSON', { virtuals: true });
 
 const orderProductValidation = z.object({
-  quantity: z.number(),
+  quantity: z.number().positive(),
   productName: z.string().optional(),
   productId: idValidation,
   orderDescription: z.string().optional(),
@@ -192,7 +192,7 @@ const orderProductValidation = z.object({
   hasTipValue: z.boolean().optional(),
   addOnes: z.array(z.object({
       addOneName: z.string(),
-      quantity: z.number(),
+      quantity: z.number().positive(),
       price: z.number(),
       name: z.string(),
   }).optional()).optional()

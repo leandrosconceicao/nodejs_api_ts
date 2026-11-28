@@ -15,12 +15,12 @@ import BadRequestError from "../models/errors/BadRequest";
 import IAccountRepository from "../domain/interfaces/IAccountRepository";
 import { IDeliveryOrder, IDeliveryOrderAggregated, ISearchDeliveryOrder } from "../domain/types/IDeliveryOrder";
 import { DeliveryOrders } from "../models/orders/delivery_orders";
-import { PaymentMethods } from "../models/PaymentMethods";
 import { IProductRepository } from "../domain/interfaces/IProductRepository";
 import { IClientBasicInfo } from "../models/Clients";
 import { DeliveryHandler } from "../domain/handlers/orders/deliveryHandler";
 import { PeriodQuery } from "../utils/PeriodQuery";
 import { DeliveryOrderDto } from "../domain/dtos/orders/delivery_orders_dto";
+import { applyCatalogPrices, assertStorePaymentMethod } from "../domain/handlers/orders/orderPricing";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -105,9 +105,7 @@ export default class MongoOrderRepository implements IOrderRepository {
             throw new BadRequestError("Serviço de delivery não está disponível no momento.");
         
 
-        const method = await PaymentMethods.findById(order.paymentMethod);
-        if (!method)
-            throw new NotFoundError("Metodo de pagamento não foi localizadao")
+        await assertStorePaymentMethod(order.storeCode.toString(), order.paymentMethod);
 
         const deliveryDiscrict = store.deliveryDistricts?.find((e) => e._id?.toString() === order.deliveryDistrictId);
 
@@ -116,7 +114,7 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         order.deliveryTax = deliveryDiscrict.value;
 
-        await this.productRepository.validateProducts(store._id ?? "", order.products);
+        await applyCatalogPrices(order.storeCode.toString(), order.products);
         
         return DeliveryOrders.create(order);
     }
