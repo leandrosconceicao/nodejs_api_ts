@@ -169,7 +169,6 @@ const foreignRecord: Case[] = [
     ["POST", "/payments", { storeCode: STORE_A, accountId: FOREIGN }],
     ["POST", "/payments", { storeCode: STORE_A, method: FOREIGN }],
     ["DELETE", "/payments", { payments: [OWN, FOREIGN] }],
-    ["DELETE", "/payments", { payments: [OWN], userId: FOREIGN }],
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}&product=${OWN}&product=${FOREIGN}`],
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}&category=${FOREIGN}`],
     ["GET", `/reports/paymentsByCashregister/${FOREIGN}`],

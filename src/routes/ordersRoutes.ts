@@ -2,7 +2,6 @@ import express from "express";
 import Endpoints from "../models/Endpoints";
 import { queryRequestMiddleware } from "../middlewares/paginationAndFilters";
 import OrdersController from "../controllers/orders/ordersController";
-import { deletePaymment } from "../middlewares/paymentsMiddlewares";
 import { container } from "tsyringe";
 import { PrinterSpoolMiddleware } from "../middlewares/printerSpoolMiddleware";
 import { OrdersMiddleware } from '../middlewares/ordersMiddleware';
@@ -23,7 +22,7 @@ export default express.Router()
     .get(Endpoints.orders, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
     .get(`${Endpoints.orders}/:id`, publicReadLimit, orderController.findOne)
     .post(Endpoints.orders, optionalAuthenticate, anonymousOrderLimit, restrictCustomerOrder, storeOrderChecks, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
-    .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, deletePaymment, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
+    .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
     .put(`${Endpoints.orders}/set_preparation/:id`, authenticate, ownRecords(Orders, (req) => req.params.id), orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
     .put(`${Endpoints.orders}/set_preparation_batch`, authenticate, ownRecords(Orders, (req) => fromList(req.body, "id")), orderController.setPreparationBatch, orderMiddleware.updateWithDrawMonitorBatch, orderMiddleware.setOrdersOnPreparatioBatch)
     .patch(`${Endpoints.orders}/change_seller/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), ownRecords(Users, (req) => req.body?.userTo), orderController.changeSeller)

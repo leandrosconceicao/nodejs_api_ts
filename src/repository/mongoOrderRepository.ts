@@ -21,6 +21,7 @@ import { DeliveryHandler } from "../domain/handlers/orders/deliveryHandler";
 import { PeriodQuery } from "../utils/PeriodQuery";
 import { DeliveryOrderDto } from "../domain/dtos/orders/delivery_orders_dto";
 import { applyCatalogPrices, assertStorePaymentMethod } from "../domain/handlers/orders/orderPricing";
+import { inTransaction, refundPayments } from "../domain/handlers/payments/refundPayments";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -334,12 +335,21 @@ export default class MongoOrderRepository implements IOrderRepository {
         return this.findOne(id)
     }
 
+    /** Cancela o pedido e estorna os pagamentos dele em uma única transação. */
     delete(id: string, updatedById: string): Promise<IOrder | null> {
-        return Orders.findByIdAndUpdate(id, {
-            status: "cancelled",
-            updated_by: new ObjectId(updatedById)
-        }, {
-            returnDocument: "after"
+        return inTransaction(async (session) => {
+            const order = await Orders.findByIdAndUpdate(id, {
+                status: "cancelled",
+                updated_by: new ObjectId(updatedById)
+            }, {
+                returnDocument: "after",
+                session
+            });
+
+            if (order)
+                await refundPayments({ orderId: order._id }, updatedById, session);
+
+            return order;
         });
     }
 
