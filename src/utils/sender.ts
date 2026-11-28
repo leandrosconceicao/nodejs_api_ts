@@ -3,6 +3,7 @@ import { ISender } from "../domain/interfaces/ISender";
 import axios from "axios";
 import * as dotenv from "dotenv";
 import {Request} from "express";
+import redact from "./redact";
 
 dotenv.config();
 
@@ -23,11 +24,11 @@ export class Sender implements ISender {
 
     errorAlert = async (error: Error, req: Request): Promise<void> => {
         
-        await this.sendMessage(`Houve um erro não tratado\n${error}\n\nURL: ${req.url}\nMETHOD: ${req.method}\nBODY: ${JSON.stringify(req.body)}}`);
+        await this.sendMessage(`Houve um erro não tratado\n${error}\n\nURL: ${req.url}\nMETHOD: ${req.method}\nBODY: ${redact(req.body)}`);
         
     }
     errorAlertGeneral = async (error: Error, info?: any): Promise<void>  => {
-        this.sendMessage(`Houve um erro não tratado\n${error}INFO: ${info ? JSON.stringify(info) : ""}}`);
+        this.sendMessage(`Houve um erro não tratado\n${error}INFO: ${info ? redact(info) : ""}`);
     }
 
     infoAlert = async (message: string): Promise<void> => {
@@ -41,7 +42,7 @@ export class Sender implements ISender {
                 "text": message
             });
         } catch (e) {
-            console.log(e);
+            console.log("Falha ao enviar alerta:", (e as Error).message);
         }
     }
 }

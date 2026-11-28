@@ -14,6 +14,8 @@ import { autoInjectable, inject } from "tsyringe";
 import IUserRepository from "../../domain/interfaces/IUserRepository";
 import BadRequestError from "../../models/errors/BadRequest";
 import { UserDto } from "../../domain/dtos/users/user_dto";
+import { assertCanAccessUser, assertCanCreateUser, assertCanPatchUser } from "../../domain/policies/userPolicy";
+import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
 
@@ -29,6 +31,8 @@ class UserController {
     try {
 
       const data = userValidaton.parse(req.body);
+
+      assertCanCreateUser(req.autenticatedUser!, data);
 
       const users = await this.userRepository.addUser(data as IUsers);
 
@@ -58,17 +62,16 @@ class UserController {
   patch = async (req: Request, res: Response, next: Function) => {
     try {
       const id = idValidation.parse(req.params.id);
-      const user = userPatchValidation
-        .transform((values) => {
-          if (values.pass) {
-            values.pass = new PassGenerator(values.pass).build();
-          }
-          if (values.changePassword) {
-            values.pass = new PassGenerator(process.env.RECOVERY_PASSWORD!).build();
-          }
-          return values;
-        })
-        .parse(req.body);
+      const user = userPatchValidation.parse(req.body);
+
+      assertCanPatchUser(req.autenticatedUser!, await this.userRepository.findOne(id), user);
+
+      if (user.pass) {
+        user.pass = new PassGenerator(user.pass).build();
+      }
+      if (user.changePassword) {
+        user.pass = new PassGenerator(process.env.RECOVERY_PASSWORD!).build();
+      }
 
       const updatedUser = await this.userRepository.updateUser(id, user as IUsers);
 
@@ -96,6 +99,10 @@ class UserController {
 
       const user = await this.userRepository.findOne(id)
 
+      assertCanAccessUser(req.autenticatedUser!, user);
+
+      if (data.newPass && !data.confirmationPass)
+        throw new BadRequestError("Informe a senha atual");
 
       if (data.confirmationPass && user.pass !== new PassGenerator(data.confirmationPass).build())
         throw new BadRequestError("Senha atual é inválida");
@@ -103,7 +110,10 @@ class UserController {
       let userUpdate: Partial<IUsers> = {};
 
       if (data.username) userUpdate.username = data.username;
-      if (data.newPass) userUpdate.pass = new PassGenerator(data.newPass).build();
+      if (data.newPass) {
+        userUpdate.pass = new PassGenerator(data.newPass).build();
+        userUpdate.changePassword = false;
+      }
 
       if (!Object.values(userUpdate).length)
         throw new BadRequestError("Nenhum dado foi informado")
@@ -202,7 +212,7 @@ class UserController {
       res.set("Access-Control-Expose-Headers", "*");
 
       if (body.firebaseToken && users.token != body.firebaseToken) {
-        this.userRepository.updateUserToken(users.id, body.firebaseToken);
+        fireAndReport(this.userRepository.updateUserToken(users.id, body.firebaseToken));
       }
       return ApiResponse.success(new UserDto(users)).send(res);
     } catch (e) {

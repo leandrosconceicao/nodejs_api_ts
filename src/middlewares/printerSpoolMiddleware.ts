@@ -5,6 +5,7 @@ import { IPrinterSpool, SpoolType } from "../domain/types/IPrinterSpool";
 import { autoInjectable, inject } from "tsyringe";
 import ICloudService from "../domain/interfaces/ICloudService";
 import ErrorAlerts from "../utils/errorAlerts";
+import fireAndReport from "../utils/fireAndReport";
 
 @autoInjectable()
 export class PrinterSpoolMiddleware {
@@ -29,7 +30,7 @@ export class PrinterSpoolMiddleware {
     removePrinterSpool = async (req: Request, res: Response, _: NextFunction) => {
         const order = req.result as IOrder;
         try {
-            this.cloudService.removeSpoolData(`${order.storeCode}`, `${order._id}`);
+            fireAndReport(this.cloudService.removeSpoolData(`${order.storeCode}`, `${order._id}`));
         } catch (e) {
             ErrorAlerts.sendDefaultAlert(e);
         }

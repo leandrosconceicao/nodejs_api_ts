@@ -1,6 +1,7 @@
 import {Request, Response, NextFunction} from "express";
 import { IAddOne, IOrder, IOrderProduct, OrderStatus, OrderType} from "../models/Orders";
 import ErrorAlerts from "../utils/errorAlerts";
+import fireAndReport from "../utils/fireAndReport";
 import { autoInjectable, inject } from "tsyringe";
 import ICloudService, { INotification } from "../domain/interfaces/ICloudService";
 import ApiResponse from "../models/base/ApiResponse";
@@ -30,7 +31,7 @@ export class OrdersMiddleware {
                 order: IOrder
             }> = req.result;
             
-            Promise.all(data.map((e) => this.cloudService.addWithdrawOrder(e.order)))
+            data.forEach((e) => fireAndReport(this.cloudService.addWithdrawOrder(e.order)))
     
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -45,7 +46,7 @@ export class OrdersMiddleware {
                 order: IOrder
             } = req.result
     
-            this.cloudService.updateWithdrawOrder(data.order);
+            fireAndReport(this.cloudService.updateWithdrawOrder(data.order));
             
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -57,7 +58,7 @@ export class OrdersMiddleware {
         const order = req.result as IOrder;
         try {
 
-            this.cloudService.removePreparationOrder(order);
+            fireAndReport(this.cloudService.removePreparationOrder(order));
 
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -69,7 +70,7 @@ export class OrdersMiddleware {
         try {
             const order : IOrder = req.result;
             
-            this.cloudService.addWithdrawOrder(order);
+            fireAndReport(this.cloudService.addWithdrawOrder(order));
 
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -82,7 +83,7 @@ export class OrdersMiddleware {
             const order : IOrder = req.result;
 
             if (order.products.some((prod) => prod.needsPreparation)) {
-                this.cloudService.addPreparationOrder(order);
+                fireAndReport(this.cloudService.addPreparationOrder(order));
             }
 
 
@@ -100,13 +101,13 @@ export class OrdersMiddleware {
         try {
             if (data.isReady) {
 
-                this.cloudService.removePreparationOrder(data.order);
+                fireAndReport(this.cloudService.removePreparationOrder(data.order));
 
                 if (data.order.firebaseToken) 
-                    this.cloudService.notifyUsers(data.order.firebaseToken, "Alerta de pedido", "pedido está pronto")            
+                    fireAndReport(this.cloudService.notifyUsers(data.order.firebaseToken, "Alerta de pedido", "pedido está pronto"))            
                 
             } else {
-                this.cloudService.addPreparationOrder(data.order)
+                fireAndReport(this.cloudService.addPreparationOrder(data.order));
             }
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -183,7 +184,7 @@ export class OrdersMiddleware {
             const order : IOrder = req.result;
             if (order.orderType === OrderType.withdraw) {
                 order.status = OrderStatus.cancelled;
-                const withDrawOrder = await this.cloudService.updateWithdrawOrder(order);
+                fireAndReport(this.cloudService.updateWithdrawOrder(order));
             }
         } catch (e) {
             ErrorAlerts.sendAlert(e, req);
@@ -203,13 +204,13 @@ export class OrdersMiddleware {
 
                 if (item.isReady) {
 
-                    this.cloudService.removePreparationOrder(item.order);
+                    fireAndReport(this.cloudService.removePreparationOrder(item.order));
 
                     if (item.order.firebaseToken) 
-                        this.cloudService.notifyUsers(item.order.firebaseToken, "Alerta de pedido", "pedido está pronto")
+                        fireAndReport(this.cloudService.notifyUsers(item.order.firebaseToken, "Alerta de pedido", "pedido está pronto"))
 
                 } else {
-                    this.cloudService.addPreparationOrder(item.order);
+                    fireAndReport(this.cloudService.addPreparationOrder(item.order));
                 }
             }
         } catch (e) {
@@ -248,7 +249,7 @@ export class OrdersMiddleware {
                     }
                     return msg;
                 })
-                this.cloudService.notifyMultipleUsers(messages);
+                fireAndReport(this.cloudService.notifyMultipleUsers(messages));
             }
             
         } catch (e) {
@@ -261,12 +262,7 @@ export class OrdersMiddleware {
 
     sendDataToFirebase = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
-        try {
-            await this.cloudService.addDeliveryOrder(order.storeCode.toString(), order);
-        } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e as any)
-        } finally {
-            return ApiResponse.success(order).send(res);
-        }
+        fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
+        return ApiResponse.success(order).send(res);
     }
 }

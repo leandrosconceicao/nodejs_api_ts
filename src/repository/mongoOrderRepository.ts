@@ -260,6 +260,12 @@ export default class MongoOrderRepository implements IOrderRepository {
     }
 
     async setPreparationBatch(updateById: string, orders: { id: string; isReady: boolean; }[]): Promise<{order: IOrder | null, isReady: boolean}[]> {
+        // Confere todos antes de atualizar, para não aplicar o lote pela metade
+        const ids = [...new Set(orders.map((e) => e.id))];
+
+        if (await Orders.countDocuments({ _id: { $in: ids } }) !== ids.length)
+            throw new NotFoundError("Pedido não localizado");
+
         const updatedOrders = await Promise.all(
             orders.map((e) => Orders.findByIdAndUpdate(e.id, {
                 status: e.isReady ? "finished": "pending",
