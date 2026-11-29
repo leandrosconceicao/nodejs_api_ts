@@ -1,6 +1,6 @@
 import { Establishments } from "../../../models/Establishments";
 import BadRequestError from "../../../models/errors/BadRequest";
-import { IOrderProduct } from "../../../models/Orders";
+import { IOrderProduct, OrderType } from "../../../models/Orders";
 import { PaymentMethods } from "../../../models/PaymentMethods";
 import { AddOnes } from "../../../models/products/AddOnes";
 import { Products } from "../../../models/products/Products";
@@ -9,7 +9,7 @@ import { Products } from "../../../models/products/Products";
  * Substitui os valores enviados na requisição pelos do cadastro da loja.
  * Usar somente na criação do pedido: o aceite de um delivery preserva o preço combinado.
  */
-export async function applyCatalogPrices(storeCode: string, items: IOrderProduct[]): Promise<void> {
+export async function applyCatalogPrices(storeCode: string, items: IOrderProduct[], orderType: OrderType): Promise<void> {
     const [store, products] = await Promise.all([
         Establishments.findById(storeCode),
         Products.find({ _id: { $in: items.map((item) => item.productId) }, storeCode, isActive: true }),
@@ -33,8 +33,8 @@ export async function applyCatalogPrices(storeCode: string, items: IOrderProduct
 
         item.unitPrice = product.preco ?? 0;
 
-        // A requisição só indica se há taxa de serviço; o percentual é o da loja
-        const hasTip = item.hasTipValue ?? (item.tipValue ?? 0) > 0;
+        // Taxa de serviço só existe em pedido de conta. A requisição indica se há taxa; o percentual é o da loja
+        const hasTip = orderType === OrderType.account && (item.hasTipValue ?? (item.tipValue ?? 0) > 0);
         item.tipValue = hasTip ? store.tipValue ?? 0 : 0;
 
         // Somente os adicionais vinculados ao produto

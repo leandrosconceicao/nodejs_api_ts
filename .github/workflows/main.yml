@@ -26,7 +26,18 @@ jobs:
 
           - run: npm ci
           - run: npm run build
+
+          # Replica set de um nó: as transações não funcionam em um MongoDB isolado
+          - name: Start MongoDB
+            run: |
+              docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+              timeout 60 bash -c 'until docker exec mongo mongosh --quiet --eval "db.adminCommand({ping:1})"; do sleep 1; done'
+              docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+              timeout 60 bash -c 'until docker exec mongo mongosh --quiet --eval "db.hello().isWritablePrimary" | grep -q true; do sleep 1; done'
+
           - run: npm test
+            env:
+              MONGO_TEST_URL: mongodb://127.0.0.1:27017/?directConnection=true
 
     deploy:
         needs: verify

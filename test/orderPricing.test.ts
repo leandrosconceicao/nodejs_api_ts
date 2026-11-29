@@ -3,7 +3,7 @@ import { before, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { applyCatalogPrices, assertStorePaymentMethod } from "../src/domain/handlers/orders/orderPricing";
 import { Establishments } from "../src/models/Establishments";
-import { orderProductValidation } from "../src/models/Orders";
+import { orderProductValidation, OrderType } from "../src/models/Orders";
 import { PaymentMethods } from "../src/models/PaymentMethods";
 import { AddOnes } from "../src/models/products/AddOnes";
 import { Products } from "../src/models/products/Products";
@@ -36,17 +36,25 @@ describe("preço calculado no servidor", () => {
             item({ tipValue: 0.99, hasTipValue: false }),
             item(),
         ];
-        await applyCatalogPrices(STORE, items);
+        await applyCatalogPrices(STORE, items, OrderType.account);
         assert.deepEqual(items.map((i) => i.unitPrice), [40, 40, 40, 40]);
         assert.deepEqual(items.map((i: any) => i.tipValue), [0.1, 0.1, 0, 0]);
         assert.equal((items[0] as any).addOnes[0].price, 8);
     });
 
+    it("não aplica taxa de serviço fora de pedido de conta", async () => {
+        for (const orderType of [OrderType.frontdesk, OrderType.withdraw, OrderType.delivery]) {
+            const items = [item({ hasTipValue: true, tipValue: 0.99 }), item({ tipValue: 0.1 })];
+            await applyCatalogPrices(STORE, items, orderType);
+            assert.deepEqual(items.map((i: any) => i.tipValue), [0, 0], orderType);
+        }
+    });
+
     it("recusa produto de outra loja e adicional não vinculado", async () => {
-        await assert.rejects(applyCatalogPrices("bbbbbbbbbbbbbbbbbbbbbbbb", [item()]));
-        await assert.rejects(applyCatalogPrices(STORE, [item({ productId: "eeeeeeeeeeeeeeeeeeeeeeee" })]));
-        await assert.rejects(applyCatalogPrices(STORE, [item({ addOnes: [addOne("Molhos", "Alho")] })]));
-        await assert.rejects(applyCatalogPrices(STORE, [item({ addOnes: [addOne("Bordas", "Cheddar")] })]));
+        await assert.rejects(applyCatalogPrices("bbbbbbbbbbbbbbbbbbbbbbbb", [item()], OrderType.account));
+        await assert.rejects(applyCatalogPrices(STORE, [item({ productId: "eeeeeeeeeeeeeeeeeeeeeeee" })], OrderType.account));
+        await assert.rejects(applyCatalogPrices(STORE, [item({ addOnes: [addOne("Molhos", "Alho")] })], OrderType.account));
+        await assert.rejects(applyCatalogPrices(STORE, [item({ addOnes: [addOne("Bordas", "Cheddar")] })], OrderType.account));
     });
 
     it("recusa quantidade negativa ou zero", () => {
