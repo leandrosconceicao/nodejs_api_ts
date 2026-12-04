@@ -151,7 +151,6 @@ class CashRegisterController implements BaseController {
 
             // Movimentação e conferência do saldo são feitas juntas
             const process = await inTransaction(async (session) => {
-                // Escrever no caixa serializa movimentações simultâneas (conflito de escrita é repetido pela transação)
                 const locked = await CashRegister.findOneAndUpdate(
                     { _id: id, status: "open" },
                     { $inc: { movementSeq: 1 } },
