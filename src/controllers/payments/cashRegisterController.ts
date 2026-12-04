@@ -62,6 +62,7 @@ class CashRegisterController implements BaseController {
             data.paymentsByMethod = await PaymentController.getPayments({
                 cashRegisterId: data._id
             })
+            data.cashBalance = await getCashBalance(data);
             return ApiResponse.success(data).send(res);
         } catch (e) {
             next(e);
@@ -88,6 +89,7 @@ class CashRegisterController implements BaseController {
             data.paymentsByMethod = await PaymentController.getPayments({
                 cashRegisterId: data._id
             })
+            data.cashBalance = await getCashBalance(data);
             return ApiResponse.success(data).send(res);
         } catch (e) {
             next(e);
@@ -147,14 +149,44 @@ class CashRegisterController implements BaseController {
                 throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
             }
 
-            const newMovement = new CashRegisterMovements(data);
-            const process = await newMovement.save();            
+            // Movimentação e conferência do saldo são feitas juntas
+            const process = await inTransaction(async (session) => {
+                // Escrever no caixa serializa movimentações simultâneas (conflito de escrita é repetido pela transação)
+                const locked = await CashRegister.findOneAndUpdate(
+                    { _id: id, status: "open" },
+                    { $inc: { movementSeq: 1 } },
+                    { session, new: true, select: "+movementSeq openValue" },
+                );
+                if (!locked) {
+                    throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
+                }
+
+                if (data.type === "withdraw") {
+                    const balance = await getCashBalance(locked, session);
+                    if (data.value > balance) {
+                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${balance.toFixed(2)})`);
+                    }
+                }
+
+                const [saved] = await CashRegisterMovements.create([data], { session });
+                return saved;
+            });
             return ApiResponse.success(process).send(res);
         } catch (e) {
             next(e);
         }
     }
 
+}
+
+/** Saldo em dinheiro: abertura + recebimentos nas formas marcadas como dinheiro + suprimentos - sangrias */
+async function getCashBalance(cash: { _id: any, openValue?: number | null }, session?: mongoose.ClientSession) {
+    const payments = await PaymentController.getPayments({ cashRegisterId: cash._id }, session);
+    const cashReceived = payments.filter((p) => p.isCash).reduce((sum, p) => sum + p.total, 0);
+    const movements = await CashRegisterMovements.find({ cashRegisterId: cash._id }, null, { session });
+    const supplies = movements.filter((m) => m.type === "supply").reduce((sum, m) => sum + m.value, 0);
+    const withdraws = movements.filter((m) => m.type === "withdraw").reduce((sum, m) => sum + m.value, 0);
+    return (cash.openValue ?? 0) + cashReceived + supplies - withdraws;
 }
 
 async function findCashRegister(id: string) {

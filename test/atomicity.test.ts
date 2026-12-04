@@ -8,6 +8,7 @@ import FrontDeskHandler from "../src/domain/handlers/orders/frontDeskHandler";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { CashRegisterController } from "../src/controllers/payments/cashRegisterController";
 import { CashRegister } from "../src/models/CashRegister";
+import { CashRegisterMovements } from "../src/models/CashRegisterMovement";
 import { CashRegisterCompare } from "../src/models/CashRegisterCompare";
 import Counters, { nextOrderNumber } from "../src/models/Counters";
 import { Orders } from "../src/models/Orders";
@@ -27,7 +28,7 @@ describe("dia operacional", () => {
 
 const url = process.env.MONGO_TEST_URL;
 const id = () => new mongoose.Types.ObjectId();
-const models = [Counters, Orders, Payments, CashRegister, CashRegisterCompare, DeliveryOrders];
+const models = [CashRegisterMovements, PaymentMethods, Counters, Orders, Payments, CashRegister, CashRegisterCompare, DeliveryOrders];
 
 describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
     before(async () => {
@@ -103,6 +104,39 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         const statuses = await Promise.all([1, 2, 3, 4].map(() => run("onNewData", { ...req, body: { ...req.body } })));
         assert.deepEqual(statuses.sort(), [201, 400, 400, 400]);
         assert.equal(await CashRegister.countDocuments({ status: "open" }), 1);
+    });
+
+    const withdraw = async (cashId: unknown, value: number, type = "withdraw") => {
+        let error: any, body: any;
+        const res: any = { status: () => res, json: (b: unknown) => { body = b; } };
+        await controller.onUpdateData(
+            { params: { id: String(cashId) }, body: { value, description: "teste", type } } as any,
+            res, (e: unknown) => { error = e; });
+        return error?.response?.status ?? (error ? 500 : 200);
+    };
+
+    it("sangria considera só o dinheiro e não ultrapassa o saldo", async () => {
+        const store = id();
+        const cash = await CashRegister.create({ storeCode: store, created_by: id(), openValue: 50 });
+        const money = await PaymentMethods.create({ created_by: id(), storeCode: store, description: "Dinheiro", isCash: true });
+        const pix = await PaymentMethods.create({ created_by: id(), storeCode: store, description: "PIX" });
+        await Payments.create([
+            { storeCode: store, cashRegisterId: cash._id, method: money._id, total: 30 },
+            { storeCode: store, cashRegisterId: cash._id, method: pix._id, total: 500 },
+        ]);
+        assert.equal(await withdraw(cash._id, 81), 400);
+        assert.equal(await withdraw(cash._id, 0), 400);
+        assert.equal(await withdraw(cash._id, -5), 400);
+        assert.equal(await withdraw(cash._id, 80), 200);
+        assert.equal(await withdraw(cash._id, 1), 400);
+        assert.equal(await withdraw(cash._id, 10, "supply"), 200);
+        assert.equal(await withdraw(cash._id, 10), 200);
+    });
+
+    it("sangrias simultâneas não ultrapassam o saldo", async () => {
+        const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 100 });
+        const statuses = await Promise.all([1, 2, 3, 4].map(() => withdraw(cash._id, 60)));
+        assert.equal(statuses.filter((s) => s === 200).length, 1);
     });
 
     const closing = async () => {

@@ -38,6 +38,7 @@ interface ICashRegister {
     openValue?: number,
     deleted?: string,
     paymentsByMethod: IPaymentByMethod[],
+    cashBalance?: number,
     suppliersAndWithdraws: ICashRegisterMovements[],
     cashRegisterCompare: ICashRegisterCompare[]
 }
@@ -129,6 +130,17 @@ const cashRegisterSchema = new mongoose.Schema({
     },
     deleted: {
         type: ObjectId,
+        default: undefined
+    },
+    // Incrementado a cada movimentação para serializar sangrias simultâneas
+    movementSeq: {
+        type: Number,
+        default: 0,
+        select: false
+    },
+    // Calculado na consulta: saldo do dinheiro físico
+    cashBalance: {
+        type: Number,
         default: undefined
     },
     paymentsByMethod: {

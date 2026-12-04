@@ -141,7 +141,8 @@ paymentSchema.set('toJSON', { virtuals: true });
 interface IPaymentByMethod {
     description: string,
     _id: string,
-    total: number
+    total: number,
+    isCash?: boolean
 }
 
 

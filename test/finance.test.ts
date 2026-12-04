@@ -62,7 +62,7 @@ before(() => {
         writes.push(data);
         return cash;
     });
-    mock.method(CashRegisterMovements.prototype, "save", async function (this: any) { writes.push(this); return this; });
+    mock.method(CashRegisterMovements, "create", async (docs: any[]) => { writes.push(...docs); return docs; });
     mock.method(CashRegisterCompare.prototype, "save", async () => {});
     mock.method(Establishments, "findById", () => ({ populate: () => ({ lean: async () => ({ maxDiscountAllowed: 0.1 }) }) }));
 

@@ -69,6 +69,7 @@ export default class PaymentMethodsController implements BaseController {
             const data = z.object({
                 description: z.string().min(1).optional(),
                 enabled: z.boolean().optional(),
+                isCash: z.boolean().optional(),
                 integration_id: idValidation.optional(),
             }).parse(req.body);
             const process = await PaymentMethods.findByIdAndUpdate(id, data, {new: true});

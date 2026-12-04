@@ -8,6 +8,7 @@ const PaymentMethodsValidation = z.object({
     description: z.string().min(1),
     storeCode: idValidation,
     enabled: z.boolean().default(true),
+    isCash: z.boolean().default(false),
     integration_id: idValidation.optional(),
 })
 
@@ -16,6 +17,8 @@ const schema = new mongoose.Schema({
         type: ObjectId, ref: 'users', required: [true, "Parametro (created_by) é obrigatório"],
     },
     enabled: { type: Boolean, default: true },
+    // Indica a forma de pagamento que representa o dinheiro físico da gaveta
+    isCash: { type: Boolean, default: false },
     taxes: {
         type: Number,
         default: 0.0

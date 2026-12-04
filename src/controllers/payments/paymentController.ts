@@ -146,7 +146,7 @@ export default class PaymentController {
         return data;
     }
 
-    static async getPayments(query: mongoose.FilterQuery<typeof Payments>) {
+    static async getPayments(query: mongoose.FilterQuery<typeof Payments>, session?: mongoose.ClientSession) {
         return await Payments.aggregate<IPaymentByMethod>([
             {
               '$match': query
@@ -179,9 +179,10 @@ export default class PaymentController {
             }, {
               '$project': {
                 'total': 1, 
-                'description': 1
+                'description': 1,
+                'isCash': { '$eq': ['$isCash', true] }
               }
             }
-          ]);
+          ], session ? { session } : undefined);
     }
 }
