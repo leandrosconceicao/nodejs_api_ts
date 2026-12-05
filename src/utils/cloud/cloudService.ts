@@ -42,20 +42,40 @@ export default class CloudService implements ICloudService {
         await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).remove()
     }
 
+    /** Nó da loja no Realtime Database (em desenvolvimento, dentro do nó do ambiente). */
+    protected storeRef(storeCode: string): Reference {
+        const db = getDatabase();
+        return isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode);
+    }
+
+    /**
+     * O nó `withdraw/{pedido}` é legível por quem souber o ID do pedido (o app público o usa só
+     * como gatilho de atualização). Por isso leva apenas o que identifica o pedido e seu andamento;
+     * os dados do cliente ficam em `preparation`, restrito à loja.
+     */
+    static withdrawNode(order: IOrder) {
+        return {
+            _id: `${order._id}`,
+            pedidosId: order.pedidosId,
+            storeCode: `${order.storeCode}`,
+            orderType: order.orderType,
+            status: order.status,
+            createdAt: order.createdAt?.toISOString() ?? new Date().toISOString(),
+        };
+    }
+
     async updateWithdrawOrder(order: IOrder): Promise<void> {
-        if (order.orderType === OrderType.withdraw) {
-            const parsedOrder = this.handlerOrder(order);
-            const db = getDatabase();
-            await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).update(parsedOrder)
-        }
+        await this.writeWithdrawOrder(order);
     }
 
     async addWithdrawOrder(order: IOrder): Promise<void> {
-        if (order.orderType === OrderType.withdraw) {
-            const parsedOrder = this.handlerOrder(order);
-            const db = getDatabase();
-            await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).set(parsedOrder)
-        }  
+        await this.writeWithdrawOrder(order);
+    }
+
+    // set (e não update): troca o nó inteiro e apaga os dados do cliente que pedidos antigos ainda tenham
+    private async writeWithdrawOrder(order: IOrder): Promise<void> {
+        if (order.orderType !== OrderType.withdraw) return;
+        await this.storeRef(`${order.storeCode}`).child(WITHDRAW_PATH).child(`${order._id}`).set(CloudService.withdrawNode(order));
     }
 
     async addPreparationOrder(order: IOrder): Promise<void> {
