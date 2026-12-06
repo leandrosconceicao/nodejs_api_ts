@@ -160,7 +160,9 @@ export default class CloudService implements ICloudService {
             const instance = getMessaging();
             await instance.send(this.setNotification(token, title, body, data))
         } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e);
+            // Token vencido (app reinstalado ou dados limpos): esperado, não é um erro do sistema
+            if ((e as { code?: string })?.code !== "messaging/registration-token-not-registered")
+                ErrorAlerts.sendDefaultAlert(e);
             return undefined;
         }
     }
