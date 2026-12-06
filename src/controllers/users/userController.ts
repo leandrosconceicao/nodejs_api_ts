@@ -17,6 +17,7 @@ import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
 import { scopedStore } from "../../domain/policies/storePolicy";
+import FirebaseSession from "../../utils/cloud/firebaseSession";
 import { generateTemporaryPassword, hashPassword, newPasswordValidation, verifyPassword } from "../../utils/passwords";
 
 dotenv.config();
@@ -211,6 +212,18 @@ class UserController {
       const users = req.result;
 
       return ApiResponse.success(UserDto.toList(users)).send(res);
+    } catch (e) {
+      next(e);
+    }
+  }
+
+  /** Token para o usuário logado entrar no Firebase; vale só para a própria loja. */
+  firebaseToken = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = await FirebaseSession.tokenFor(req.autenticatedUser!);
+
+      res.set("Cache-Control", "no-store");
+      return ApiResponse.success({ token }).send(res);
     } catch (e) {
       next(e);
     }

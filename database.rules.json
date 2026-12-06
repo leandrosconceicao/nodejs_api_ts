@@ -1,0 +1,46 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "development": {
+      "$store": {
+        "spool": {
+          ".read": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')",
+          ".write": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')"
+        },
+        "preparation": {
+          ".read": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')"
+        },
+        "parameters": {
+          ".read": true
+        },
+        "withdraw": {
+          "$orderId": { ".read": true }
+        },
+        "delivery": {
+          "$orderId": { ".read": true }
+        }
+      }
+    },
+
+    "$store": {
+      "spool": {
+        ".read": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')",
+        ".write": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')"
+      },
+      "preparation": {
+        ".read": "auth != null && (auth.token.storeCode === $store || auth.token.group_user === '99')"
+      },
+      "parameters": {
+        ".read": true
+      },
+      "withdraw": {
+        "$orderId": { ".read": true }
+      },
+      "delivery": {
+        "$orderId": { ".read": true }
+      }
+    }
+  }
+}

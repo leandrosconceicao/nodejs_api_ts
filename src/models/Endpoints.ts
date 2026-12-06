@@ -13,6 +13,7 @@ export default class Endpoints {
     static establishments = '/establishments';
     static users = '/users';
     static authentication = `${this.users}/authentication`;
+    static firebaseToken = `${this.users}/firebase_token`;
     static clients = '/clients';
     static apps = '/apps';
     static redis = '/redis';

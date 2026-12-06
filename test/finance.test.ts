@@ -207,3 +207,40 @@ describe("caixa", () => {
         assert.equal(await close("admin", "eeeeeeeeeeeeeeeeeeeeeeee"), 400);
     });
 });
+
+describe("cardápio", () => {
+    const writes: [string, string][] = [
+        ["POST", "/categories"],
+        ["PUT", `/categories/${ID}`],
+        ["PATCH", `/categories/${STORE}`],
+        ["DELETE", `/categories/${ID}`],
+        ["POST", "/products/add_ones"],
+        ["PUT", `/products/add_ones/${ID}`],
+        ["PATCH", `/products/add_ones/${ID}`],
+        ["DELETE", `/products/add_ones/${ID}`],
+        ["POST", "/products"],
+        ["PUT", `/products/${ID}`],
+        ["PATCH", "/products/batch"],
+        ["DELETE", `/products/${STORE}/${ID}`],
+        ["POST", `/products/images/${STORE}/${ID}`],
+        ["DELETE", `/products/images/${STORE}/${ID}`],
+        ["PATCH", `/products/images/${STORE}/${ID}`],
+    ];
+
+    it("operador não altera categorias, produtos, complementos nem imagens", async () => {
+        for (const [method, path] of writes)
+            assert.equal(await call(method, path, "colleague", method === "GET" ? undefined : { storeCode: STORE }), 403, `${method} ${path}`);
+    });
+
+    it("administrador passa pela checagem de perfil", async () => {
+        const pending = Symbol("sem resposta");
+        for (const [method, path] of writes) {
+            // Sem resposta no prazo significa que a requisição passou do perfil e chegou ao banco simulado
+            const status = await Promise.race([
+                call(method, path, "admin", { storeCode: STORE }),
+                new Promise((resolve) => setTimeout(() => resolve(pending), 500)),
+            ]);
+            assert.ok(status === pending || (status !== 401 && status !== 403), `${method} ${path} -> ${String(status)}`);
+        }
+    });
+});
