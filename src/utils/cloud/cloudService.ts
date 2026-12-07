@@ -13,6 +13,7 @@ import IPrinterRepository from "../../domain/interfaces/IPrinterRepository";
 import NotFoundError from "../../models/errors/NotFound";
 import { ISender } from "../../domain/interfaces/ISender";
 import { IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
+import { Users } from "../../models/Users";
 import { IEstablishments } from "../../models/Establishments";
 
 const PREPARATION_PATH = "preparation";
@@ -160,7 +161,11 @@ export default class CloudService implements ICloudService {
             const instance = getMessaging();
             await instance.send(this.setNotification(token, title, body, data))
         } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e);
+            // Token vencido (app reinstalado ou dados limpos): esperado, não é um erro do sistema
+            if ((e as { code?: string })?.code === "messaging/registration-token-not-registered")
+                fireAndReport(Promise.resolve(Users.updateMany({ token }, { token: "" })));
+            else
+                ErrorAlerts.sendDefaultAlert(e);
             return undefined;
         }
     }
