@@ -138,6 +138,15 @@ describe("recibo", () => {
         // o valor pode quebrar de linha dentro da coluna
         assert.match(text, /- R\$\s+20,00/);
     });
+
+    it("mostra o operador, ou Sistema quando o pedido é do cliente", () => {
+        const print = (userCreate?: { username: string }) => {
+            const order: any = { pedidosId: 1, products: [], client: {}, totalProduct: 0, totalTip: 0, discount: 0, subTotal: 0, userCreate };
+            return Buffer.from(new SpoolHandler({} as any).genererateReceipt(order), "base64").toString("latin1");
+        };
+        assert.match(print({ username: "Maria" }), /Operador: Maria/);
+        assert.match(print(), /Operador: Sistema/);
+    });
 });
 
 describe("impressão do caixa", () => {

@@ -520,7 +520,7 @@ export default class SpoolHandler implements ISpoolHandler {
             }
 
             encoder.line(`Data: ${this.formatDate(order.createdAt ?? new Date())}`)
-            .line(`Operador: ${order.userCreate?.username}`)
+            .line(`Operador: ${order.userCreate?.username ?? "Sistema"}`)
 
             .line("----------------------------")
             
