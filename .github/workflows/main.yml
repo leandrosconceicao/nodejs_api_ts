@@ -1,12 +1,48 @@
 name: Deploy to Google App Engine PROD
 
 on:
-    pull_request: 
-      branches: 
+    push:
+      branches:
+        ["main"]
+    pull_request:
+      branches:
         ["main"]
 
 jobs:
+    verify:
+        runs-on: ubuntu-latest
+
+        steps:
+          - name: Checkout code
+            uses: actions/checkout@v4
+
+          - uses: actions/setup-node@v4
+            with:
+              node-version: 24
+              cache: npm
+
+          - name: Create placeholder firebase.json file
+            run: echo '{}' > firebase_config.json
+
+          - run: npm ci
+          - run: npm run build
+
+          # Replica set de um nó: as transações não funcionam em um MongoDB isolado
+          - name: Start MongoDB
+            run: |
+              docker run -d --name mongo -p 127.0.0.1:27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+              timeout 60 bash -c 'until docker exec mongo mongosh --quiet --eval "db.adminCommand({ping:1})"; do sleep 1; done'
+              docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+              timeout 60 bash -c 'until docker exec mongo mongosh --quiet --eval "db.hello().isWritablePrimary" | grep -q true; do sleep 1; done'
+
+          - run: npm test
+            env:
+              MONGO_TEST_URL: mongodb://127.0.0.1:27017/?directConnection=true
+
     deploy:
+        needs: verify
+        # Publica somente após o merge; pull requests apenas validam
+        if: github.event_name == 'push'
         runs-on: ubuntu-latest
 
         steps:

@@ -7,6 +7,8 @@ import { getOpenCashRegister } from "./cashRegisterController";
 import { idValidation } from "../../utils/defaultValidations";
 import z from "zod";
 import { Accounts } from "../../models/Accounts";
+import { refundPayments } from "../../domain/handlers/payments/refundPayments";
+import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
 
 const populateUser = "userCreateDetail";
@@ -75,36 +77,18 @@ export default class PaymentController {
         try {
             const validation = z.object({
                 payments: z.array(idValidation).nonempty(),
-                userId: idValidation
             }).parse(req.body);
 
-            const fetchedPays = await Payments.find({
-                _id: {$in: validation.payments}
-            }).lean();
+            // Quem estorna é o usuário autenticado
+            const userId: string = req.autenticatedUser!.id;
 
-            const filtred = fetchedPays.filter((e) => !e.refunded);
+            const refunded = await inTransaction((session) =>
+                refundPayments({ _id: { $in: validation.payments } }, userId, session));
 
-            if (!filtred.length) {
+            if (!refunded) {
                 return ApiResponse.badRequest("Pagamentos já foram estornados").send(res);
             }
 
-            await Payments.updateMany({
-                refunded: false,
-                _id: {$in: filtred.map((e) => e._id)}
-            }, {
-                $set: {
-                    refunded: true,
-                    userUpdated: new ObjectId(validation.userId),
-                    updateDate: new Date()
-                }
-            });
-            
-            filtred.forEach((e) => {
-                delete e._id;
-                e.total = e.total * (-1);
-                e.refunded = true;
-            });
-            await Payments.insertMany(filtred.map((e) => new Payments(e)));
             return ApiResponse.success().send(res);
         } catch (e) {
             next(e);
@@ -162,7 +146,7 @@ export default class PaymentController {
         return data;
     }
 
-    static async getPayments(query: mongoose.FilterQuery<typeof Payments>) {
+    static async getPayments(query: mongoose.FilterQuery<typeof Payments>, session?: mongoose.ClientSession) {
         return await Payments.aggregate<IPaymentByMethod>([
             {
               '$match': query
@@ -195,9 +179,10 @@ export default class PaymentController {
             }, {
               '$project': {
                 'total': 1, 
-                'description': 1
+                'description': 1,
+                'isCash': { '$eq': ['$isCash', true] }
               }
             }
-          ]);
+          ], session ? { session } : undefined);
     }
 }

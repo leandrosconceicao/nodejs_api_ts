@@ -8,6 +8,7 @@ import { z } from "zod";
 import { Users } from "../../../models/Users";
 import { PaymentMethods } from "../../../models/PaymentMethods";
 import { idValidation } from "../../../utils/defaultValidations";
+import { inTransaction } from "../../../utils/transaction";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -38,28 +39,23 @@ export default class FrontDeskHandler implements IOrderHandler {
             throw ApiResponse.badRequest("Forma de pagamento inválida ou não localizada");
         }
 
-        const newOrder = await new Orders(this._order).save();
-        
-        const subTotal = newOrder.subTotal;
+        // Pedido e pagamento são gravados juntos
+        return inTransaction(async (session) => {
+            const newOrder = await new Orders(this._order).save({ session });
 
-        const payment = new Payments({
-            storeCode: newOrder.storeCode,
-            cashRegisterId: openCash._id,
-            userCreate: newOrder.createdBy,
-            orderId: newOrder._id,
-            method: newOrder.paymentMethod,
-            total: subTotal
+            const payment = new Payments({
+                storeCode: newOrder.storeCode,
+                cashRegisterId: openCash._id,
+                userCreate: newOrder.createdBy,
+                orderId: newOrder._id,
+                method: newOrder.paymentMethod,
+                total: newOrder.subTotal
+            });
+
+            await payment.save({ session });
+
+            return newOrder as unknown as IOrder;
         });
-
-        try {
-            await payment.validate();
-            await payment.save();
-        } catch (e) {
-            await Orders.findByIdAndDelete(newOrder._id);
-            throw e;
-        }
-
-        return newOrder;
     }
 }
 

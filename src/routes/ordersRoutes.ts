@@ -1,32 +1,35 @@
 import express from "express";
 import Endpoints from "../models/Endpoints";
-import validateToken, { TokenController } from "../middlewares/tokenController";
 import { queryRequestMiddleware } from "../middlewares/paginationAndFilters";
 import OrdersController from "../controllers/orders/ordersController";
-import { deletePaymment } from "../middlewares/paymentsMiddlewares";
 import { container } from "tsyringe";
-import adminTokenValidation from "../middlewares/adminTokenValidation";
 import { PrinterSpoolMiddleware } from "../middlewares/printerSpoolMiddleware";
 import { OrdersMiddleware } from '../middlewares/ordersMiddleware';
+import cronSecretValidation from "../middlewares/cronSecretValidation";
+import { authenticate, adminOnly, optionalAuthenticate } from "../middlewares/auth";
+import { sameStore, ownRecords, fromList } from "../middlewares/storeAccess";
+import { Users } from "../models/Users";
+import { Orders } from "../models/Orders";
+import { restrictCustomerOrder, storeOrderChecks } from "../middlewares/orderAccess";
+import { anonymousOrderLimit, publicReadLimit } from "../middlewares/rateLimits";
 
 
 const orderController = container.resolve(OrdersController);
 const spoolMiddleware = container.resolve(PrinterSpoolMiddleware);
-const tokenController = container.resolve(TokenController);
 const orderMiddleware = container.resolve(OrdersMiddleware);
 
 export default express.Router()
-    .get(Endpoints.orders, validateToken, orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
-    .get(`${Endpoints.orders}/:id`, orderController.findOne)
-    .post(Endpoints.orders, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
-    .delete(`${Endpoints.orders}/:id`, adminTokenValidation, orderController.cancelOrder, deletePaymment, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
-    .put(`${Endpoints.orders}/set_preparation/:id`, validateToken, orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
-    .put(`${Endpoints.orders}/set_preparation_batch`, tokenController.userValidation, orderController.setPreparationBatch, orderMiddleware.updateWithDrawMonitorBatch, orderMiddleware.setOrdersOnPreparatioBatch)
-    .patch(`${Endpoints.orders}/change_seller/:id`, adminTokenValidation, orderController.changeSeller)
-    .patch(`${Endpoints.orders}/discount_apply/:id`, adminTokenValidation, orderController.applyOrderDiscount)
-    .get(`${Endpoints.orders}/delivery_orders/:storeCode`, tokenController.userValidation, orderController.findAllDeliveryOrders)
-    .get(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, orderController.findDeliveryOrderById)
-    .post(`${Endpoints.orders}/delivery_orders/:storeCode`, orderController.requestDeliveryOrders, orderMiddleware.sendDeliveryOrderNotification, orderMiddleware.sendDataToFirebase)
-    .patch(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, tokenController.userValidation, orderController.updateDeliveryOrder, orderController.sendDataToFirebaseMiddleware, orderMiddleware.manageDeliveryOrder, orderMiddleware.addPreparationOrder, spoolMiddleware.printerSpoolMiddleware)
-    .delete(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, orderController.cancelDeliveryOrder)
-    .delete("/clean_orders_preparation", orderController.checkPreparationOrders)
+    .get(Endpoints.orders, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
+    .get(`${Endpoints.orders}/:id`, publicReadLimit, orderController.findOne)
+    .post(Endpoints.orders, optionalAuthenticate, anonymousOrderLimit, restrictCustomerOrder, storeOrderChecks, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
+    .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
+    .put(`${Endpoints.orders}/set_preparation/:id`, authenticate, ownRecords(Orders, (req) => req.params.id), orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
+    .put(`${Endpoints.orders}/set_preparation_batch`, authenticate, ownRecords(Orders, (req) => fromList(req.body, "id")), orderController.setPreparationBatch, orderMiddleware.updateWithDrawMonitorBatch, orderMiddleware.setOrdersOnPreparatioBatch)
+    .patch(`${Endpoints.orders}/change_seller/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), ownRecords(Users, (req) => req.body?.userTo), orderController.changeSeller)
+    .patch(`${Endpoints.orders}/discount_apply/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.applyOrderDiscount)
+    .get(`${Endpoints.orders}/delivery_orders/:storeCode`, authenticate, sameStore((req) => req.params.storeCode), orderController.findAllDeliveryOrders)
+    .get(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, publicReadLimit, orderController.findDeliveryOrderById)
+    .post(`${Endpoints.orders}/delivery_orders/:storeCode`, anonymousOrderLimit, orderController.requestDeliveryOrders, orderMiddleware.sendDeliveryOrderNotification, orderMiddleware.sendDataToFirebase)
+    .patch(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, authenticate, sameStore((req) => req.params.storeCode), ownRecords(Orders, (req) => req.body?.orderId), orderController.updateDeliveryOrder, orderController.sendDataToFirebaseMiddleware, orderMiddleware.manageDeliveryOrder, orderMiddleware.addPreparationOrder, spoolMiddleware.printerSpoolMiddleware)
+    .delete(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, authenticate, sameStore((req) => req.params.storeCode), orderController.cancelDeliveryOrder)
+    .delete("/clean_orders_preparation", cronSecretValidation, orderController.checkPreparationOrders)

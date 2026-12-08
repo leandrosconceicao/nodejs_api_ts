@@ -38,6 +38,7 @@ interface ICashRegister {
     openValue?: number,
     deleted?: string,
     paymentsByMethod: IPaymentByMethod[],
+    cashBalance?: number,
     suppliersAndWithdraws: ICashRegisterMovements[],
     cashRegisterCompare: ICashRegisterCompare[]
 }
@@ -131,6 +132,17 @@ const cashRegisterSchema = new mongoose.Schema({
         type: ObjectId,
         default: undefined
     },
+    // Incrementado a cada movimentação para serializar sangrias simultâneas
+    movementSeq: {
+        type: Number,
+        default: 0,
+        select: false
+    },
+    // Calculado na consulta: saldo do dinheiro físico
+    cashBalance: {
+        type: Number,
+        default: undefined
+    },
     paymentsByMethod: {
         type: [],
         default: undefined
@@ -143,6 +155,9 @@ const cashRegisterSchema = new mongoose.Schema({
 //     foreignField: '_id',
 //     justOne: true
 // })
+
+// Impede dois caixas abertos para o mesmo usuário, mesmo em requisições simultâneas
+cashRegisterSchema.index({ created_by: 1 }, { unique: true, partialFilterExpression: { status: "open" } });
 
 cashRegisterSchema.virtual("storeDetail", {
     ref: 'establishments',

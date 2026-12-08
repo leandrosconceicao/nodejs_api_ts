@@ -2,18 +2,20 @@ import express from "express";
 import Endpoints from "../models/Endpoints";
 import AccountsController from "../controllers/accounts/accountsController";
 import paginationAndFilters from "../middlewares/paginationAndFilters";
-import validateToken, { TokenController } from "../middlewares/tokenController";
 import { container } from "tsyringe";
+import { authenticate } from "../middlewares/auth";
+import { sameStore, ownRecords } from "../middlewares/storeAccess";
+import { Accounts } from "../models/Accounts";
+import { Users } from "../models/Users";
 
 const accountController = container.resolve(AccountsController);
-const tokenController = container.resolve(TokenController)
 
 export default express.Router()
-    .get(Endpoints.accounts, validateToken, accountController.findAll, paginationAndFilters)
-    .get(`${Endpoints.accounts}/:id`, validateToken, accountController.findOne)
-    .get(`${Endpoints.accounts}/v2/:id`, validateToken, accountController.findOne)
-    .post(Endpoints.accounts, tokenController.userValidation, accountController.addNew)
-    .patch(`${Endpoints.accounts}/manage_account_tip/:storeCode/:accountId`, validateToken, accountController.manageAccountTip)
-    .put(`${Endpoints.accounts}/manage_status/:id`, validateToken, accountController.manageStatus)
-    .put(`${Endpoints.accounts}/:id`, validateToken, accountController.edit)
-    .delete(`${Endpoints.accounts}/:id`, validateToken, accountController.del)
+    .get(Endpoints.accounts, authenticate, sameStore((req) => req.query.storeCode), accountController.findAll, paginationAndFilters)
+    .get(`${Endpoints.accounts}/:id`, authenticate, ownRecords(Accounts, (req) => req.params.id), accountController.findOne)
+    .get(`${Endpoints.accounts}/v2/:id`, authenticate, ownRecords(Accounts, (req) => req.params.id), accountController.findOne)
+    .post(Endpoints.accounts, authenticate, sameStore((req) => req.body?.storeCode), ownRecords(Users, (req) => req.body?.created_by), accountController.addNew)
+    .patch(`${Endpoints.accounts}/manage_account_tip/:storeCode/:accountId`, authenticate, sameStore((req) => req.params.storeCode), ownRecords(Accounts, (req) => req.params.accountId), accountController.manageAccountTip)
+    .put(`${Endpoints.accounts}/manage_status/:id`, authenticate, ownRecords(Accounts, (req) => req.params.id), accountController.manageStatus)
+    .put(`${Endpoints.accounts}/:id`, authenticate, ownRecords(Accounts, (req) => req.params.id), sameStore((req) => req.body?.storeCode, { optional: true }), ownRecords(Users, (req) => req.body?.created_by), accountController.edit)
+    .delete(`${Endpoints.accounts}/:id`, authenticate, ownRecords(Accounts, (req) => req.params.id), accountController.del)

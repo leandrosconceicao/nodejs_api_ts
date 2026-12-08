@@ -1,16 +1,14 @@
 import z from 'zod';
 import mongoose from "mongoose";
 import { idValidation } from '../utils/defaultValidations';
-import PassGenerator from "../utils/passGenerator";
 import MongoId from './custom_types/mongoose_types';
 import { IEstablishments } from './Establishments';
+import { newPasswordValidation } from "../utils/passwords";
 var ObjectId = mongoose.Schema.Types.ObjectId;
 
 const userValidaton = z.object({
     email: z.string(),
-    pass: z.string().transform((pass) => {
-        return new PassGenerator(pass).build();
-    }),
+    pass: newPasswordValidation,
     deleted: z.boolean().optional(),
     group_user: z.enum([
             "1", "2", "99"
@@ -25,7 +23,7 @@ const userValidaton = z.object({
 
 const userPatchValidation = z.object({
     email: z.string().min(1).optional(),
-    pass: z.string().min(1).optional(),
+    pass: newPasswordValidation.optional(),
     group_user: z.enum(["1", "2", "99"]).optional(),
     changePassword: z.boolean().optional(),
     username: z.string().min(1).optional(),
@@ -68,6 +66,7 @@ interface IUsers {
     storeCode: string | MongoId,
     establishmentDetail?: IEstablishments,
     token?: string,
+    tokenVersion?: number,
 }
 
 const userSchema = new mongoose.Schema({
@@ -88,6 +87,8 @@ const userSchema = new mongoose.Schema({
     isActive: {type: Boolean, default: false},
     storeCode: {type: ObjectId, ref: "establishments", required: [true, "Código do estabelecimento é obrigatório"]},
     token: {type: String, default: ""},
+    // Incrementado para invalidar os tokens já emitidos
+    tokenVersion: {type: Number, default: 0},
 }, {
     timestamps: true
 });

@@ -9,6 +9,9 @@ import { clientsBasicInfoValidation } from "../../models/Clients";
 import { autoInjectable, inject } from "tsyringe";
 import IAccountRepository from "../../domain/interfaces/IAccountRepository";
 import IOrderRepository from "../../domain/interfaces/IOrderRepository";
+import { isAdmin } from "../../domain/policies/storePolicy";
+import ForbiddenAcessError from "../../domain/exceptions/ForbiddenAcessError";
+import BadRequestError from "../../models/errors/BadRequest";
 var ObjectId = mongoose.Types.ObjectId;
 
 
@@ -93,6 +96,10 @@ export default class AccountsController {
         try {
             const id = idValidation.parse(req.params.id);
             const body = accountValidation.parse(req.body);
+
+            if (body.status)
+                await this.assertCanChangeStatus(req, id, body.status);
+
             const process = await this.accountRepository.update(id, body);
             return ApiResponse.success(process).send(res);
         } catch (e) {
@@ -138,12 +145,7 @@ export default class AccountsController {
                 status: z.enum(['open', 'closed', 'checkSolicitation'])
             }).parse(req.body);
 
-            if (data.status === 'closed') {
-                const accountCanBeClosed = await this.accountCanBeClosed(id);
-                if (accountCanBeClosed) {
-
-                }
-            }
+            await this.assertCanChangeStatus(req, id, data.status);
 
             const updateProcess = await this.accountRepository.update(id, {
                 status: data.status
@@ -155,12 +157,26 @@ export default class AccountsController {
         }
     }
 
-    accountCanBeClosed = async (accountId: string) => {
+    /** Fechar e reabrir são exclusivos do administrador. */
+    private assertCanChangeStatus = async (req: Request, accountId: string, status: string) => {
+        if (status === 'closed')
+            return this.assertCanClose(req, accountId);
 
-        const ACCOUNT = await this.accountRepository.findOne(accountId);
-        
-        let totalPayed = ACCOUNT.totalPayment?.toFixed(2) ?? "";
-        let totalOrdered = ACCOUNT.totalOrder?.toFixed(2) ?? "";
-        return totalPayed === totalOrdered;
+        if (!isAdmin(req.autenticatedUser!) && await this.accountRepository.isClosed(accountId))
+            throw new ForbiddenAcessError("Somente o administrador pode reabrir a conta");
+    }
+
+    /** Somente o administrador fecha a conta, e apenas sem saldo em aberto. */
+    private assertCanClose = async (req: Request, accountId: string) => {
+        if (!isAdmin(req.autenticatedUser!))
+            throw new ForbiddenAcessError("Somente o administrador pode fechar a conta");
+
+        const account = await this.accountRepository.findOne(accountId);
+
+        // Comparação em centavos, para não sofrer com a imprecisão decimal
+        const balance = Math.round(((account.totalOrder ?? 0) - (account.totalPayment ?? 0)) * 100);
+
+        if (balance > 0)
+            throw new BadRequestError(`Conta não pode ser fechada, há saldo em aberto de R$ ${(balance / 100).toFixed(2).replace(".", ",")}`);
     }
 }

@@ -19,10 +19,14 @@ var ObjectId = mongoose.Types.ObjectId;
 
 export default class MongoPrinterRepository implements IPrinterRepository {
 
-    async update(address: string, data: Partial<IPrinters>): Promise<void> {
-        const printer = await Printers.findOne({
-            address: address
-        })
+    async update(address: string, data: Partial<IPrinters>, storeCode?: string): Promise<void> {
+        const filter = {
+            address: address,
+            ...(storeCode ? { storeCode: new ObjectId(storeCode) } : {}),
+        };
+
+        const printer = await Printers.findOne(filter)
+        
         
         if (!printer) {
             throw new NotFoundError("Impressora não localizada")
@@ -35,9 +39,7 @@ export default class MongoPrinterRepository implements IPrinterRepository {
                 throw new BadRequestError("")
         })
         
-        await Printers.findOneAndUpdate({
-            address: address,
-        }, data)
+        await Printers.findOneAndUpdate(filter, data)
     } 
     
     async findAll(storeCode: string, type?: SpoolType): Promise<IPrinters[]> {

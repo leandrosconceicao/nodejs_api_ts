@@ -9,11 +9,17 @@ import errorCatcher from "./middlewares/errorCatcher";
 import { initializeApp, cert } from "firebase-admin/app";
 import serviceAccount from '../firebase_config.json';
 import * as dotenv from "dotenv";
-import bodyParse from "body-parser";
+import TokenGenerator from "./utils/tokenGenerator";
+import { defaultBody } from "./middlewares/bodyLimits";
+import { CashRegister } from "./models/CashRegister";
+import Counters from "./models/Counters";
+import fireAndReport from "./utils/fireAndReport";
 
 var app = express();
 
 dotenv.config();
+
+TokenGenerator.assertKey();
 
 const storageDB = process.env.FIREBASESTORAGE;
 const firebaseDb = process.env.FIREBASEDB;
@@ -27,6 +33,11 @@ initializeApp({
     databaseURL: firebaseDb
 })
 
+// Índices únicos não são criados se já houver registros duplicados
+for (const model of [CashRegister, Counters]) {
+    fireAndReport(model.init());
+}
+
 app.use(cors());
 app.use(function (req, res, next) {
     if (req.headers['content-type'] && !req.headers['content-type'].includes("multipart")) {
@@ -34,9 +45,7 @@ app.use(function (req, res, next) {
     }
     next();
 });
-app.use(bodyParse.json({
-    limit: "200mb"
-}))
+app.use(defaultBody)
 
 router(app);
 

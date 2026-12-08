@@ -6,6 +6,7 @@ import ApiResponse from "../../models/base/ApiResponse";
 import { idValidation, macAddressValidation } from "../../utils/defaultValidations";
 import { z } from "zod";
 import { SpoolType } from "../../domain/types/IPrinterSpool";
+import { scopedStore } from "../../domain/policies/storePolicy";
 
 @autoInjectable()
 export default class PrintersController {
@@ -103,7 +104,7 @@ export default class PrintersController {
             })
             .parse(req.body)
 
-            await this.repository.update(address, data);
+            await this.repository.update(address, data, scopedStore(req.autenticatedUser!));
 
             return ApiResponse.success().send(res);
         } catch (e) {

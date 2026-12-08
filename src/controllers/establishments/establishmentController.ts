@@ -8,6 +8,8 @@ import IEstablishmentRepository from "../../domain/interfaces/IEstablishmentRepo
 import { cepValidation, deliveryDistrictValidation, IDeliveryDistrict } from "../../domain/types/IDeliveryDistrict";
 import ICloudService from "../../domain/interfaces/ICloudService";
 import { EstablishmentResponseDto } from "../../domain/dtos/establishment/establishment_dto";
+import fireAndReport from "../../utils/fireAndReport";
+import { scopedStore } from "../../domain/policies/storePolicy";
 
 @autoInjectable()
 export default class EstablishmentsController {
@@ -25,7 +27,7 @@ export default class EstablishmentsController {
                 storeCode: idValidation.optional()
             }).parse(req.query);
 
-            req.result = this.repository.findAll(query.storeCode);
+            req.result = this.repository.findAll(scopedStore(req.autenticatedUser!, query.storeCode));
             next();
         } catch (e) {
             next(e);
@@ -171,7 +173,7 @@ export default class EstablishmentsController {
 
     sendToFirebase = async (req: Request, res: Response, next: NextFunction) => {
         try {
-            this.cloudService.setEstablishment(req.params.id.toString(), req.result);
+            fireAndReport(this.cloudService.setEstablishment(req.params.id.toString(), req.result));
         } catch (e) {
             next(e);
         } finally {
@@ -183,7 +185,7 @@ export default class EstablishmentsController {
         try {
             const { storeCode } = req.result;
 
-            this.cloudService.establishmentEventNotify(storeCode.toString(), new Date());
+            fireAndReport(this.cloudService.establishmentEventNotify(storeCode.toString(), new Date()));
         } catch (e) {
             next(e);
         } finally {
@@ -195,7 +197,7 @@ export default class EstablishmentsController {
         try {
             const { storeCode } = req.result;
 
-            this.cloudService.establishmentEventNotify(storeCode.toString(), new Date());
+            fireAndReport(this.cloudService.establishmentEventNotify(storeCode.toString(), new Date()));
         } catch (e) {
             next(e);
         } finally {

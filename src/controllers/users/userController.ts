@@ -1,11 +1,9 @@
-import { IUsers, IUserSearchQuery, userPatchValidation, Users, userValidaton } from "../../models/Users";
+import { IUsers, IUserSearchQuery, userPatchValidation, userValidaton } from "../../models/Users";
 import { z } from "zod";
 import mongoose from "mongoose";
 var ObjectId = mongoose.Types.ObjectId;
 import { NextFunction, Request, Response } from "express";
 import ApiResponse from "../../models/base/ApiResponse";
-import PassGenerator from "../../utils/passGenerator";
-import NotFoundError from "../../models/errors/NotFound";
 import TokenGenerator from "../../utils/tokenGenerator";
 import { booleanStringValidation, idValidation } from "../../utils/defaultValidations";
 import { DELETED_SEARCH } from "../../models/base/MongoDBFilters";
@@ -14,8 +12,13 @@ import { autoInjectable, inject } from "tsyringe";
 import IUserRepository from "../../domain/interfaces/IUserRepository";
 import BadRequestError from "../../models/errors/BadRequest";
 import { UserDto } from "../../domain/dtos/users/user_dto";
+import { assertCanAccessUser, assertCanCreateUser, assertCanPatchUser } from "../../domain/policies/userPolicy";
+import fireAndReport from "../../utils/fireAndReport";
 
 import * as dotenv from "dotenv";
+import { scopedStore } from "../../domain/policies/storePolicy";
+import FirebaseSession from "../../utils/cloud/firebaseSession";
+import { generateTemporaryPassword, hashPassword, newPasswordValidation, verifyPassword } from "../../utils/passwords";
 
 dotenv.config();
 @autoInjectable()
@@ -30,6 +33,10 @@ class UserController {
 
       const data = userValidaton.parse(req.body);
 
+      assertCanCreateUser(req.autenticatedUser!, data);
+
+      data.pass = await hashPassword(data.pass);
+
       const users = await this.userRepository.addUser(data as IUsers);
 
       return ApiResponse.success(new UserDto(users), 201).send(res);
@@ -42,6 +49,8 @@ class UserController {
     try {
       const id = idValidation.parse(req.params.id);
       
+      assertCanAccessUser(req.autenticatedUser!, await this.userRepository.findOne(id));
+
       const process = await this.userRepository.delete(id, req.autenticatedUser?.id);
 
       if (!process) {
@@ -58,17 +67,19 @@ class UserController {
   patch = async (req: Request, res: Response, next: Function) => {
     try {
       const id = idValidation.parse(req.params.id);
-      const user = userPatchValidation
-        .transform((values) => {
-          if (values.pass) {
-            values.pass = new PassGenerator(values.pass).build();
-          }
-          if (values.changePassword) {
-            values.pass = new PassGenerator(process.env.RECOVERY_PASSWORD!).build();
-          }
-          return values;
-        })
-        .parse(req.body);
+      const user = userPatchValidation.parse(req.body);
+
+      assertCanPatchUser(req.autenticatedUser!, await this.userRepository.findOne(id), user);
+
+      if (user.pass) {
+        user.pass = await hashPassword(user.pass);
+      }
+      // Redefinição: senha temporária aleatória, entregue uma única vez a quem pediu
+      const temporaryPassword = user.changePassword ? generateTemporaryPassword() : undefined;
+
+      if (temporaryPassword) {
+        user.pass = await hashPassword(temporaryPassword);
+      }
 
       const updatedUser = await this.userRepository.updateUser(id, user as IUsers);
 
@@ -76,6 +87,11 @@ class UserController {
         return ApiResponse.notFound().send(res);
       }
       
+      if (temporaryPassword) {
+        res.set("Cache-Control", "no-store");
+        return ApiResponse.success({ ...new UserDto(updatedUser), temporaryPassword }).send(res);
+      }
+
       return ApiResponse.success(new UserDto(updatedUser)).send(res);
     } catch (e) {
       next(e);
@@ -89,21 +105,32 @@ class UserController {
 
       const data = z.object({
         username: z.string().min(1).optional(),
-        newPass: z.string().min(1).optional(),
+        newPass: newPasswordValidation.optional(),
         confirmationPass: z.string().min(1).optional(),
       })
         .parse(req.body);
 
       const user = await this.userRepository.findOne(id)
 
+      assertCanAccessUser(req.autenticatedUser!, user);
 
-      if (data.confirmationPass && user.pass !== new PassGenerator(data.confirmationPass).build())
+      if (data.newPass && !data.confirmationPass)
+        throw new BadRequestError("Informe a senha atual");
+
+      if (data.confirmationPass && !await verifyPassword(data.confirmationPass, user.pass))
         throw new BadRequestError("Senha atual é inválida");
+
+      // Impede, por exemplo, que a senha temporária seja mantida
+      if (data.newPass && data.newPass === data.confirmationPass)
+        throw new BadRequestError("A nova senha deve ser diferente da atual");
 
       let userUpdate: Partial<IUsers> = {};
 
       if (data.username) userUpdate.username = data.username;
-      if (data.newPass) userUpdate.pass = new PassGenerator(data.newPass).build();
+      if (data.newPass) {
+        userUpdate.pass = await hashPassword(data.newPass);
+        userUpdate.changePassword = false;
+      }
 
       if (!Object.values(userUpdate).length)
         throw new BadRequestError("Nenhum dado foi informado")
@@ -167,6 +194,11 @@ class UserController {
         }
       }).parse(req.query);
 
+      const storeCode = scopedStore(req.autenticatedUser!, query.storeCode?.toString());
+      if (storeCode) {
+        query.storeCode = new ObjectId(storeCode);
+      }
+
       req.result = this.userRepository.findAll(query);
 
       next();
@@ -185,6 +217,18 @@ class UserController {
     }
   }
 
+  /** Token para o usuário logado entrar no Firebase; vale só para a própria loja. */
+  firebaseToken = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const token = await FirebaseSession.tokenFor(req.autenticatedUser!);
+
+      res.set("Cache-Control", "no-store");
+      return ApiResponse.success({ token }).send(res);
+    } catch (e) {
+      next(e);
+    }
+  }
+
   authenticate = async (req: Request, res: Response, next: NextFunction) => {
 
     try {
@@ -194,7 +238,7 @@ class UserController {
         firebaseToken: z.string().optional(),
       }).parse(req.body);
 
-      const users = await this.userRepository.autenticateUser(body.email, new PassGenerator(body.password).build());
+      const users = await this.userRepository.autenticateUser(body.email, body.password);
 
       const authToken = TokenGenerator.generate(users);
 
@@ -202,7 +246,7 @@ class UserController {
       res.set("Access-Control-Expose-Headers", "*");
 
       if (body.firebaseToken && users.token != body.firebaseToken) {
-        this.userRepository.updateUserToken(users.id, body.firebaseToken);
+        fireAndReport(this.userRepository.updateUserToken(users.id, body.firebaseToken));
       }
       return ApiResponse.success(new UserDto(users)).send(res);
     } catch (e) {
@@ -215,7 +259,7 @@ class UserController {
       const id = idValidation.parse(req.params.id);
       const data = z.object({
         activePassword: z.string().min(1),
-        newPassword: z.string().min(1)
+        newPassword: newPasswordValidation
       }).parse(req.body);
 
       await this.userRepository.updateUserPassword(id, data.activePassword, data.newPassword);
@@ -227,12 +271,4 @@ class UserController {
   }
 }
 
-async function checkIfUserExists(id: string) {
-  const queryId = idValidation.parse(id);
-  const user = await Users.findById(queryId);
-  if (!user) {
-    throw new NotFoundError("Usuário não localizado");
-  }
-}
-
-export { UserController, checkIfUserExists }
+export { UserController }

@@ -3,8 +3,10 @@ import {z} from "zod";
 import { booleanStringValidation, idValidation } from "../../utils/defaultValidations";
 import { PeriodQuery } from "../../utils/PeriodQuery";
 import { Request, Response, NextFunction } from "express";
-import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
+import { IOrder, IOrderProduct, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
 import ApiResponse from "../../models/base/ApiResponse";
+import NotFoundError from "../../models/errors/NotFound";
+import fireAndReport from "../../utils/fireAndReport";
 import LogsController from "../logs/logsController";
 import { autoInjectable, inject } from "tsyringe";
 import IEstablishmentRepository from "../../domain/interfaces/IEstablishmentRepository";
@@ -12,9 +14,9 @@ import IOrderRepository from "../../domain/interfaces/IOrderRepository";
 import ICloudService from "../../domain/interfaces/ICloudService";
 import IUserRepository from "../../domain/interfaces/IUserRepository";
 import { deliveryOrdersSearchValidation, deliveryOrdersUpdateValidation, deliveryOrdersValidation, IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
-import ErrorAlerts from "../../utils/errorAlerts";
 import { OrderDto } from "../../domain/dtos/orders/orders_dto";
 import { DeliveryOrderDto } from "../../domain/dtos/orders/delivery_orders_dto";
+import { applyCatalogPrices, assertStorePaymentMethod } from "../../domain/handlers/orders/orderPricing";
 
 export var ObjectId = mongoose.Types.ObjectId;
 
@@ -134,6 +136,9 @@ export default class OrdersController {
             const id = idValidation.parse(req.params.id);
 
             const process = await this.orderRepository.delete(id, req.autenticatedUser?.id);
+
+            if (!process)
+                throw new NotFoundError("Pedido não localizado");
             
             req.result = process;
             
@@ -186,6 +191,10 @@ export default class OrdersController {
     newOrder = async (req: Request, res: Response, next: NextFunction)  => {
         try {
             const rawData = orderValidation.parse(req.body);
+
+            await applyCatalogPrices(rawData.storeCode, rawData.products as IOrderProduct[], rawData.orderType);
+
+            await assertStorePaymentMethod(rawData.storeCode, rawData.paymentMethod);
 
             const order = await this.orderRepository.createOrder(rawData as IOrder);
 
@@ -241,7 +250,7 @@ export default class OrdersController {
             const body = z.object({
                 discount: z.number().nonnegative({
                     message: "Informe um valor entre 0 e 100"
-                })
+                }).max(100, { message: "Informe um valor entre 0 e 100" })
             }).parse(req.body);
 
             const updateOrder = await this.orderRepository.applyDiscount(orderId, body.discount, req.autenticatedUser?.id);            
@@ -289,6 +298,9 @@ export default class OrdersController {
                 ...req.body
             }
             const data = deliveryOrdersValidation.parse(body);
+
+            // Todo pedido de delivery nasce pendente, aguardando o aceite da loja
+            data.status = OrderStatus.pending;
 
             const orderRequest = await this.orderRepository.requestDeliveryOrder(data as IDeliveryOrder);
 
@@ -386,7 +398,7 @@ export default class OrdersController {
                 info = process?.client?.name ? `cliente: ${process?.client?.name}` : 'cliente não informado'
             }
             info += `${isReady ? '' : ', status de preparação foi revertido, verique com o balcão o status do pedido'}`;
-            this.cloudService.notifyUsers(user?.token?.toString(), "Preparação de pedido", `Atenção, pedido: ${process.pedidosId} ${isReady ? 'está pronto' : 'não está pronto'}, ${info}`);
+            fireAndReport(this.cloudService.notifyUsers(user?.token?.toString(), "Preparação de pedido", `Atenção, pedido: ${process.pedidosId} ${isReady ? 'está pronto' : 'não está pronto'}, ${info}`));
         }
     }
 
@@ -405,13 +417,8 @@ export default class OrdersController {
 
     sendDataToFirebaseMiddleware = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
-        try {
-            await this.cloudService.addDeliveryOrder(order.storeCode.toString(), order);
-        } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e as any)
-        } finally {
-            next();
-        }
+        fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
+        next();
     }
 
     getClientOrders = async (req: Request, res: Response, next: NextFunction) => {

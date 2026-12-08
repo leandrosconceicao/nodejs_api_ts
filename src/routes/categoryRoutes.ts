@@ -3,13 +3,16 @@ import express from "express";
 import Endpoints from "../models/Endpoints";
 import CategoryController from "../controllers/products/categoriesController";
 import paginationAndFilters from "../middlewares/paginationAndFilters";
-import validateToken from "../middlewares/tokenController";
+import { authenticate, adminOnly } from "../middlewares/auth";
+import { sameStore, ownRecords } from "../middlewares/storeAccess";
+import { Category } from "../models/Categories";
+import { imageBody } from "../middlewares/bodyLimits";
 const categoryController = container.resolve(CategoryController);
 
 export default express.Router()
-    .get(Endpoints.categories, validateToken, categoryController.findAll, paginationAndFilters)
-    .get(`${Endpoints.categories}/:id`, validateToken, categoryController.findOne)
-    .post(Endpoints.categories, validateToken, categoryController.add)
-    .put(`${Endpoints.categories}/:id`, validateToken, categoryController.update)
-    .patch(`${Endpoints.categories}/:storeCode`, validateToken, categoryController.updateOrdenation)
-    .delete(`${Endpoints.categories}/:id`, validateToken, categoryController.delete)
+    .get(Endpoints.categories, authenticate, sameStore((req) => req.query.storeCode), categoryController.findAll, paginationAndFilters)
+    .get(`${Endpoints.categories}/:id`, authenticate, ownRecords(Category, (req) => req.params.id), categoryController.findOne)
+    .post(Endpoints.categories, adminOnly, imageBody, sameStore((req) => req.body?.storeCode), categoryController.add)
+    .put(`${Endpoints.categories}/:id`, adminOnly, imageBody, ownRecords(Category, (req) => req.params.id), categoryController.update)
+    .patch(`${Endpoints.categories}/:storeCode`, adminOnly, sameStore((req) => req.params.storeCode), categoryController.updateOrdenation)
+    .delete(`${Endpoints.categories}/:id`, adminOnly, ownRecords(Category, (req) => req.params.id), categoryController.delete)

@@ -4,6 +4,7 @@ import {getStorage, getDownloadURL} from "firebase-admin/storage";
 import { getDatabase, Reference } from "firebase-admin/database";
 import {getMessaging} from "firebase-admin/messaging";
 import ErrorAlerts from "../errorAlerts";
+import fireAndReport from "../fireAndReport";
 import ISpoolHandler from "../../domain/interfaces/ISpoolHandler";
 import { IPrinterSpool } from "../../domain/types/IPrinterSpool";
 import { Message } from "firebase-admin/messaging";
@@ -12,6 +13,7 @@ import IPrinterRepository from "../../domain/interfaces/IPrinterRepository";
 import NotFoundError from "../../models/errors/NotFound";
 import { ISender } from "../../domain/interfaces/ISender";
 import { IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
+import { Users } from "../../models/Users";
 import { IEstablishments } from "../../models/Establishments";
 
 const PREPARATION_PATH = "preparation";
@@ -38,29 +40,49 @@ export default class CloudService implements ICloudService {
     ) {}
     async removePreparationOrder(order: IOrder): Promise<void> {
         const db = getDatabase();
-        (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).remove()
+        await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).remove()
+    }
+
+    /** Nó da loja no Realtime Database (em desenvolvimento, dentro do nó do ambiente). */
+    protected storeRef(storeCode: string): Reference {
+        const db = getDatabase();
+        return isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode);
+    }
+
+    /**
+     * O nó `withdraw/{pedido}` é legível por quem souber o ID do pedido (o app público o usa só
+     * como gatilho de atualização). Por isso leva apenas o que identifica o pedido e seu andamento;
+     * os dados do cliente ficam em `preparation`, restrito à loja.
+     */
+    static withdrawNode(order: IOrder) {
+        return {
+            _id: `${order._id}`,
+            pedidosId: order.pedidosId,
+            storeCode: `${order.storeCode}`,
+            orderType: order.orderType,
+            status: order.status,
+            createdAt: order.createdAt?.toISOString() ?? new Date().toISOString(),
+        };
     }
 
     async updateWithdrawOrder(order: IOrder): Promise<void> {
-        if (order.orderType === OrderType.withdraw) {
-            const parsedOrder = this.handlerOrder(order);
-            const db = getDatabase();
-            (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).update(parsedOrder)
-        }
+        await this.writeWithdrawOrder(order);
     }
 
     async addWithdrawOrder(order: IOrder): Promise<void> {
-        if (order.orderType === OrderType.withdraw) {
-            const parsedOrder = this.handlerOrder(order);
-            const db = getDatabase();
-            (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(WITHDRAW_PATH).child(`${order._id}`).set(parsedOrder)
-        }  
+        await this.writeWithdrawOrder(order);
+    }
+
+    // set (e não update): troca o nó inteiro e apaga os dados do cliente que pedidos antigos ainda tenham
+    private async writeWithdrawOrder(order: IOrder): Promise<void> {
+        if (order.orderType !== OrderType.withdraw) return;
+        await this.storeRef(`${order.storeCode}`).child(WITHDRAW_PATH).child(`${order._id}`).set(CloudService.withdrawNode(order));
     }
 
     async addPreparationOrder(order: IOrder): Promise<void> {
         const parsedOrder = this.handlerOrder(order);
         const db = getDatabase();
-        (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).set(parsedOrder)
+        await (isDevelopment ? db.ref(enviroment).child(`${order.storeCode}`) : db.ref(`${order.storeCode}`)).child(PREPARATION_PATH).child(`${order._id}`).set(parsedOrder)
     }
 
     async notifyMultipleUsers(messages: INotification[]): Promise<void> {
@@ -91,7 +113,7 @@ export default class CloudService implements ICloudService {
         if (values) {
             const value = Object.entries(values).find((data) => (data[1] as IPrinterSpool).orderId === id)
             if (value?.length) {
-                ref.child(value[0]).remove();
+                await ref.child(value[0]).remove();
             }
         }
     }
@@ -130,9 +152,7 @@ export default class CloudService implements ICloudService {
         } else {
             ref = db.ref(`${data.storeCode}`)
         }
-        ref.child(SPOOL_PATH).push(data, (error) => {
-            if (error) throw error;
-        })
+        fireAndReport(Promise.resolve(ref.child(SPOOL_PATH).push(data)));
         return data;
     }
 
@@ -141,7 +161,11 @@ export default class CloudService implements ICloudService {
             const instance = getMessaging();
             await instance.send(this.setNotification(token, title, body, data))
         } catch (e) {
-            ErrorAlerts.sendDefaultAlert(e);
+            // Token vencido (app reinstalado ou dados limpos): esperado, não é um erro do sistema
+            if ((e as { code?: string })?.code === "messaging/registration-token-not-registered")
+                fireAndReport(Promise.resolve(Users.updateMany({ token }, { token: "" })));
+            else
+                ErrorAlerts.sendDefaultAlert(e);
             return undefined;
         }
     }
@@ -287,13 +311,11 @@ export default class CloudService implements ICloudService {
 
         const ref = (isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode)).child(DELIVERY_PATH);
 
-        ref.child(order._id!.toString()).set({
+        await ref.child(order._id!.toString()).set({
             _id: order._id!.toString(),
             storeCode: order.storeCode.toString(),
             createdAt: order.createdAt?.toISOString(),
             status: order.status,
-        }, (error) => {
-            if (error) throw error;
         })
     }
 
@@ -301,7 +323,7 @@ export default class CloudService implements ICloudService {
 
         if (!data?.services) return;
 
-        this.establishmentEventNotify(storeCode, new Date());
+        await this.establishmentEventNotify(storeCode, new Date());
     }
 
     
@@ -310,7 +332,7 @@ export default class CloudService implements ICloudService {
 
         const ref = isDevelopment ? db.ref(enviroment).child(storeCode) : db.ref(storeCode);
 
-        ref.child(ESTABLISHMENT_PARAMETERS_PATH).update({
+        await ref.child(ESTABLISHMENT_PARAMETERS_PATH).update({
             deliveryIdEvent: date.toISOString()
         })
     }

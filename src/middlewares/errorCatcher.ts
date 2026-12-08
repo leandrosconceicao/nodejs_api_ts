@@ -46,6 +46,9 @@ export default function(err: Error, req: express.Request, res: express.Response,
         console.warn('JSON INVÁLIDO', {ip: req.ip, ua: req.get('User-Agent')});
         return ApiResponse.badRequest("JSON Inválido").send(res);
     }
+    if ((err as any).type === "entity.too.large" || (err as any).code === "LIMIT_FILE_SIZE") {
+        return new ApiResponse({ statusProcess: false, message: "Conteúdo maior que o permitido", status: 413 }).send(res);
+    }
     ErrorAlerts.sendAlert(err, req);
     return ApiResponse.serverError().send(res);
     

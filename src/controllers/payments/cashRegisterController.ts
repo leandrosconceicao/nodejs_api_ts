@@ -8,24 +8,20 @@ import z from 'zod';
 import NotFoundError from "../../models/errors/NotFound";
 import mongoose from "mongoose";
 import CashRegisterError from "../../models/errors/CashRegisterError";
-import { checkIfUserExists } from "../users/userController";
-import TokenGenerator from "../../utils/tokenGenerator";
 import PaymentController from "./paymentController";
 import { CASH_REGISTER_COMPARE_VALIDATION, CashRegisterCompare } from "../../models/CashRegisterCompare";
 import { IPrinterSpool, SpoolType } from "../../domain/types/IPrinterSpool";
+import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
 
 class CashRegisterController implements BaseController {
 
     async onNewData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
-            const authUserData = z.object({
-                id: idValidation
-            }).parse(TokenGenerator.verify(req.headers.authorization ?? ""));
             const rawData = cashRegisterCreationValidation.parse(req.body);
-            rawData.created_by = authUserData.id;
-            await checkIfUserExists(rawData.created_by);
-            const cash = await getOpenCashRegister(rawData.created_by);
+            const userId: string = req.autenticatedUser!.id;
+            rawData.created_by = userId;
+            const cash = await getOpenCashRegister(userId);
             if (cash) {
                 throw new CashRegisterError("Usuário já possui caixa em aberto")   
             }
@@ -33,7 +29,8 @@ class CashRegisterController implements BaseController {
             await data.save();
             return ApiResponse.success(data, 201).send(res)
         } catch (e) {
-            next(e);
+            // Índice único: outra requisição abriu o caixa entre a consulta e a gravação
+            next((e as any).code === 11000 ? new CashRegisterError("Usuário já possui caixa em aberto") : e);
         }
     }
     async onFindAll(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -65,6 +62,7 @@ class CashRegisterController implements BaseController {
             data.paymentsByMethod = await PaymentController.getPayments({
                 cashRegisterId: data._id
             })
+            data.cashBalance = await getCashBalance(data);
             return ApiResponse.success(data).send(res);
         } catch (e) {
             next(e);
@@ -91,6 +89,7 @@ class CashRegisterController implements BaseController {
             data.paymentsByMethod = await PaymentController.getPayments({
                 cashRegisterId: data._id
             })
+            data.cashBalance = await getCashBalance(data);
             return ApiResponse.success(data).send(res);
         } catch (e) {
             next(e);
@@ -100,15 +99,32 @@ class CashRegisterController implements BaseController {
         try {
             const id = idValidation.parse(req.params.id);
             const compareData = CASH_REGISTER_COMPARE_VALIDATION.parse(req.body);
-            const process = await CashRegister.findByIdAndUpdate(id, {
-                status: "closed",
-                closedAt: new Date(),
-            })
-            if (!process) {
-                throw new NotFoundError("Registro não localizado");
+
+            if (compareData.cashId !== id) {
+                throw new CashRegisterError("O confronto informado não pertence a este caixa");
             }
-            const cashCompare = new CashRegisterCompare(compareData);
-            await cashCompare.save();
+
+            await findCashRegister(id);
+
+            // O fechamento e o confronto são gravados juntos
+            const process = await inTransaction(async (session) => {
+                // O filtro por status impede fechar o mesmo caixa duas vezes
+                const closed = await CashRegister.findOneAndUpdate({
+                    _id: id,
+                    status: "open",
+                }, {
+                    status: "closed",
+                    closedAt: new Date(),
+                }, { session });
+
+                if (!closed) {
+                    throw new CashRegisterError("Caixa já está fechado");
+                }
+
+                await new CashRegisterCompare(compareData).save({ session });
+
+                return closed;
+            });
             req.result = <IPrinterSpool>{
                 type: SpoolType.cashRegister,
                 storeCode: process.storeCode,
@@ -124,27 +140,62 @@ class CashRegisterController implements BaseController {
     async onUpdateData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
             const id = idValidation.parse(req.params.id);
-            const authUserData = z.object({
-                id: idValidation,
-            }).parse(TokenGenerator.verify(req.headers.authorization ?? ""));
-            const cashIsOpen = await getOpenCashRegister(authUserData.id);
-            if (!cashIsOpen) {
-                throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
-            }
             req.body.cashRegisterId = id;
             const data = CASH_MOVEMENT_VALIDATION.parse(req.body);
-            const getCashRegister = await CashRegister.findById(data.cashRegisterId);
-            if (!getCashRegister) {
-                throw new NotFoundError("ID do caixa é inválido ou não foi localizado")
+
+            const cash = await findCashRegister(id);
+
+            if (cash.status !== "open") {
+                throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
             }
-            const newMovement = new CashRegisterMovements(data);
-            const process = await newMovement.save();            
+
+            // Movimentação e conferência do saldo são feitas juntas
+            const process = await inTransaction(async (session) => {
+                const locked = await CashRegister.findOneAndUpdate(
+                    { _id: id, status: "open" },
+                    { $inc: { movementSeq: 1 } },
+                    { session, new: true, select: "+movementSeq openValue" },
+                );
+                if (!locked) {
+                    throw new CashRegisterError("Não é possível inserir movimentação, caixa não está aberto.");
+                }
+
+                if (data.type === "withdraw") {
+                    const balance = await getCashBalance(locked, session);
+                    if (data.value > balance) {
+                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${balance.toFixed(2)})`);
+                    }
+                }
+
+                const [saved] = await CashRegisterMovements.create([data], { session });
+                return saved;
+            });
             return ApiResponse.success(process).send(res);
         } catch (e) {
             next(e);
         }
     }
 
+}
+
+/** Saldo em dinheiro: abertura + recebimentos nas formas marcadas como dinheiro + suprimentos - sangrias */
+async function getCashBalance(cash: { _id: any, openValue?: number | null }, session?: mongoose.ClientSession) {
+    const payments = await PaymentController.getPayments({ cashRegisterId: cash._id }, session);
+    const cashReceived = payments.filter((p) => p.isCash).reduce((sum, p) => sum + p.total, 0);
+    const movements = await CashRegisterMovements.find({ cashRegisterId: cash._id }, null, { session });
+    const supplies = movements.filter((m) => m.type === "supply").reduce((sum, m) => sum + m.value, 0);
+    const withdraws = movements.filter((m) => m.type === "withdraw").reduce((sum, m) => sum + m.value, 0);
+    return (cash.openValue ?? 0) + cashReceived + supplies - withdraws;
+}
+
+async function findCashRegister(id: string) {
+    const cash = await CashRegister.findById(id);
+
+    if (!cash) {
+        throw new NotFoundError("ID do caixa é inválido ou não foi localizado");
+    }
+
+    return cash;
 }
 
 async function getOpenCashRegister(created_by: string) {

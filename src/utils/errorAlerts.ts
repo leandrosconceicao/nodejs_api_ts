@@ -1,6 +1,7 @@
 import axios from "axios";
 import * as dotenv from "dotenv";
 import {Request} from "express";
+import redact from "./redact";
 
 dotenv.config();
 
@@ -15,10 +16,10 @@ export default class ErrorAlerts {
         try {
             await axios.post(`${TELEGRAM_API_URL}/bot${BOT_TOKEN}/sendMessage`, {
                 "chat_id": CHAT_ID,
-                "text": `Houve um erro não tratado\n${error}\n\nURL: ${req.url}\nMETHOD: ${req.method}\nBODY: ${JSON.stringify(req.body)}\n\nIP: ${req.ip}`
+                "text": `Houve um erro não tratado\n${error}\n\nURL: ${req.url}\nMETHOD: ${req.method}\nBODY: ${redact(req.body)}\n\nIP: ${req.ip}`
             });
         } catch (e) {
-            console.log(e);
+            console.log("Falha ao enviar alerta:", (e as Error).message);
         }
     }
 
@@ -27,10 +28,10 @@ export default class ErrorAlerts {
         try {
             await axios.post(`${TELEGRAM_API_URL}/bot${BOT_TOKEN}/sendMessage`, {
                 "chat_id": CHAT_ID,
-                "text": `Houve um erro não tratado\n${error}INFO: ${info ? JSON.stringify(info) : ""}}`
+                "text": `Houve um erro não tratado\n${error}INFO: ${info ? redact(info) : ""}`
             });
         } catch (e) {
-            console.log(e);
+            console.log("Falha ao enviar alerta:", (e as Error).message);
         }
     }
 }

@@ -520,7 +520,7 @@ export default class SpoolHandler implements ISpoolHandler {
             }
 
             encoder.line(`Data: ${this.formatDate(order.createdAt ?? new Date())}`)
-            .line(`Operador: ${order.userCreate?.username}`)
+            .line(`Operador: ${order.userCreate?.username ?? "Sistema"}`)
 
             .line("----------------------------")
             
@@ -548,7 +548,7 @@ export default class SpoolHandler implements ISpoolHandler {
             .line("----------------------------")
 
 
-            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, order.discount ?? 0.0, order.subTotal ?? 0.0)
+            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, (order.totalProduct ?? 0.0) * (order.discount ?? 0.0), order.subTotal ?? 0.0)
 
             encoder.line("----------------------------")
 
