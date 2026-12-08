@@ -134,6 +134,8 @@ const accountSchema = new mongoose.Schema({
     timestamps: true
 });
 
+accountSchema.index({ storeCode: 1, status: 1, createdAt: -1 });
+
 accountSchema.virtual('orders');
 accountSchema.virtual('payments');
 

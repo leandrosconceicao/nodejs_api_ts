@@ -68,4 +68,7 @@ deliveryOrdersSchema.virtual('subTotal')
 deliveryOrdersSchema.set('toObject', { virtuals: true });
 deliveryOrdersSchema.set('toJSON', { virtuals: true });
 
+deliveryOrdersSchema.index({ storeCode: 1, createdAt: -1 });
+deliveryOrdersSchema.index({ orderId: 1 });
+
 export const DeliveryOrders = mongoose.model<IDeliveryOrder>('deliveryOrders', deliveryOrdersSchema)
