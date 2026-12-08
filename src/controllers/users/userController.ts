@@ -259,22 +259,6 @@ class UserController {
       next(e);
     }
   }
-
-  updatePass = async (req: Request, res: Response, next: Function) => {
-    try {
-      const id = idValidation.parse(req.params.id);
-      const data = z.object({
-        activePassword: z.string().min(1),
-        newPassword: newPasswordValidation
-      }).parse(req.body);
-
-      await this.userRepository.updateUserPassword(id, data.activePassword, data.newPassword);
-
-      return ApiResponse.success().send(res);
-    } catch (e) {
-      next(e);
-    }
-  }
 }
 
 export { UserController }

@@ -16,6 +16,4 @@ export default interface IUserRepository {
     updateUser(id: string, data: Partial<IUsers>) : Promise<IUsers | null>;
 
     autenticateUser(email: string, password: string) : Promise<IUsers>;
-
-    updateUserPassword(userId: string, activePassword: string, newPassword: string) : Promise<void>;
 }
