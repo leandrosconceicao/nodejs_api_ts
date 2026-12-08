@@ -3,6 +3,7 @@ import "../src/dependencyInjection";
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
+import { ZodError } from "zod";
 import { container } from "tsyringe";
 import FrontDeskHandler from "../src/domain/handlers/orders/frontDeskHandler";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
@@ -112,6 +113,8 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         await controller.onUpdateData(
             { params: { id: String(cashId) }, body: { value, description: "teste", type } } as any,
             res, (e: unknown) => { error = e; });
+        // Como no errorCatcher: falha de validação responde 406
+        if (error instanceof ZodError) return 406;
         return error?.response?.status ?? (error ? 500 : 200);
     };
 
@@ -125,8 +128,8 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
             { storeCode: store, cashRegisterId: cash._id, method: pix._id, total: 500 },
         ]);
         assert.equal(await withdraw(cash._id, 81), 400);
-        assert.equal(await withdraw(cash._id, 0), 400);
-        assert.equal(await withdraw(cash._id, -5), 400);
+        assert.equal(await withdraw(cash._id, 0), 406);
+        assert.equal(await withdraw(cash._id, -5), 406);
         assert.equal(await withdraw(cash._id, 80), 200);
         assert.equal(await withdraw(cash._id, 1), 400);
         assert.equal(await withdraw(cash._id, 10, "supply"), 200);
