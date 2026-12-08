@@ -19,8 +19,6 @@ export default interface IOrderRepository {
 
     getOrdersFromAccount(accountId: string) : Promise<Array<IOrder>>;
 
-    finishOrdersOnCloseAccount(accountId: string) : Promise<void>;
-
     createOrder(data: IOrder): Promise<IOrder>
 
     acceptDeliveryOrder(deliveryOrderId: string, data: IOrder): Promise<IOrder>;

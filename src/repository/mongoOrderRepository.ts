@@ -484,18 +484,6 @@ export default class MongoOrderRepository implements IOrderRepository {
         .populate(popuUser, [popuEstablish, popuPass]);
     }
 
-    async finishOrdersOnCloseAccount(accountId: string): Promise<void> {
-        await Orders.updateMany({
-            accoundId: new ObjectId(accountId)
-        }, {
-            $set: {
-                status: "finished",
-                "products.$[].setupIsFinished": true,
-                updated_at: new Date()
-            }
-        })
-    }
-
     private getInstance = (data: IOrder, session?: ClientSession) : IOrderHandler => {
         switch (data.orderType) {
             case OrderType.frontdesk: 

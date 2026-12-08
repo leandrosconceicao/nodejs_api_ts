@@ -226,18 +226,6 @@ export default class OrdersController {
         return data;
     }
 
-    static async finishOrdersOnCloseAccount(accountId: string) {
-        await Orders.updateMany({
-            accoundId: new ObjectId(accountId)
-        }, {
-            $set: {
-                status: "finished",
-                "products.$[].setupIsFinished": true,
-                updated_at: new Date()
-            }
-        })
-    }
-    
     static async getOrdersOnPreparation(req: Request, res: Response, next: NextFunction) {
         try {
             const storeCode = idValidation.parse(req.params.id);
