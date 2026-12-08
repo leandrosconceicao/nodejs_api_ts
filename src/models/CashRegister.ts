@@ -159,6 +159,8 @@ const cashRegisterSchema = new mongoose.Schema({
 // Impede dois caixas abertos para o mesmo usuário, mesmo em requisições simultâneas
 cashRegisterSchema.index({ created_by: 1 }, { unique: true, partialFilterExpression: { status: "open" } });
 
+cashRegisterSchema.index({ storeCode: 1, openAt: -1 });
+
 cashRegisterSchema.virtual("storeDetail", {
     ref: 'establishments',
     localField: 'storeCode',

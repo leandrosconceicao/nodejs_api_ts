@@ -29,6 +29,8 @@ const CASH_MOVEMENT_SCHEMA = new mongoose.Schema({
     timestamps: true
 });
 
+CASH_MOVEMENT_SCHEMA.index({ cashRegisterId: 1 });
+
 interface ICashRegisterMovements {
     cashRegisterId: string,
     value: number,

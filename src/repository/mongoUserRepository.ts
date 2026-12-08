@@ -5,7 +5,6 @@ import mongoose from "mongoose";
 import NotFoundError from "../models/errors/NotFound";
 import ForbiddenAcessError from "../domain/exceptions/ForbiddenAcessError";
 import UnauthorizedError from "../models/errors/UnauthorizedError";
-import ApiResponse from "../models/base/ApiResponse";
 import { hashPassword, isLegacyHash, verifyPassword } from "../utils/passwords";
 import ErrorAlerts from "../utils/errorAlerts";
 
@@ -19,20 +18,6 @@ var ObjectId = mongoose.Types.ObjectId;
     }
 ])
 export default class MongoUserRepository implements IUserRepository {
-
-    async updateUserPassword(userId: string, activePassword: string, newPassword: string): Promise<void> {
-        const user = await Users.findById(userId);
-
-        if (!user || !await verifyPassword(activePassword, user.pass))
-            throw ApiResponse.unauthorized("Usuário inválido ou credenciais inválidas");
-
-        await Users.updateOne({
-            _id: userId
-        }, {
-            pass: await hashPassword(newPassword),
-            $inc: { tokenVersion: 1 }
-        });
-    }
 
     async autenticateUser(email: string, password: string): Promise<IUsers> {
         // O mesmo e-mail pode existir em mais de um estabelecimento

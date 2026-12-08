@@ -95,6 +95,10 @@ orderSchema.pre("save", async function () {
     this.pedidosId = await nextOrderNumber(this.storeCode);
 })
 
+// Listagens e relatórios por loja e período; pedidos de uma conta
+orderSchema.index({ storeCode: 1, createdAt: -1 });
+orderSchema.index({ accountId: 1 });
+
 orderSchema.virtual("userCreate", {
   ref: 'users',
   localField: 'createdBy',

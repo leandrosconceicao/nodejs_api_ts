@@ -121,6 +121,11 @@ paymentSchema.virtual("methodData", {
     justOne: true
 });
 
+// Listagens por loja e período; recebimentos de uma conta e de um caixa
+paymentSchema.index({ storeCode: 1, createdAt: -1 });
+paymentSchema.index({ accountId: 1 });
+paymentSchema.index({ cashRegisterId: 1 });
+
 paymentSchema.virtual("userCreateDetail", {
     ref: "users",
     localField: "userCreate",

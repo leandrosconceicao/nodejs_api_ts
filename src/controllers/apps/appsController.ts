@@ -102,7 +102,7 @@ export default class AppsController {
 
             const app = await this.appRepository.validateVersion(
                 searchApp.name, 
-                parseInt(searchApp.version.replaceAll(".", ""))
+                searchApp.version
             )
 
             return ApiResponse.success(app).send(res);

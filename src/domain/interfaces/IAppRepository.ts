@@ -10,7 +10,7 @@ export default interface IAppRepository {
 
     update(id: string, newData: Partial<IApp>) : Promise<IApp>;
 
-    validateVersion(appName: string, version: number) : Promise<IApp>;
+    validateVersion(appName: string, version: string) : Promise<IApp>;
 
     findAll(query: QuerySearch) : Promise<IApp[]>;
 }

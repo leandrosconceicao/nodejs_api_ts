@@ -78,6 +78,14 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (data.status === OrderStatus.finished && !deliveryOrder?.orderId)
             throw new BadRequestError("Pedido não pode ser finalizado, verifique se o pedido foi aceito.");
         
+        // O aceite só é gravado junto com o pedido (acceptDeliveryOrder): se a criação falhar,
+        // o delivery continua como estava e pode ser aceito de novo
+        if (data.status === OrderStatus.accepted && !data.orderId) {
+            deliveryOrder.status = OrderStatus.accepted;
+            if (data.client) deliveryOrder.client = data.client;
+            return deliveryOrder;
+        }
+
         const update = <Partial<{
             orderId: object,
             status: OrderStatus,
@@ -335,19 +343,19 @@ export default class MongoOrderRepository implements IOrderRepository {
         }
     }
 
-    /** Cria o pedido do delivery aceito e o vincula, sem permitir um segundo aceite. */
+    /** Cria o pedido, vincula e marca o delivery como aceito de uma vez, sem permitir um segundo aceite. */
     acceptDeliveryOrder(deliveryOrderId: string, data: IOrder): Promise<IOrder> {
         return inTransaction(async (session) => {
             const order = await this.createOrder(data, session);
 
             const linked = await DeliveryOrders.updateOne(
-                { _id: deliveryOrderId, orderId: null },
-                { orderId: order._id },
+                { _id: deliveryOrderId, orderId: null, status: { $nin: [OrderStatus.cancelled, OrderStatus.finished] } },
+                { orderId: order._id, status: OrderStatus.accepted, ...(data.client && { client: data.client }) },
                 { session },
             );
 
             if (!linked.modifiedCount)
-                throw new BadRequestError("Pedido já aceito");
+                throw new BadRequestError("Pedido já aceito ou encerrado");
 
             return order;
         });
@@ -474,18 +482,6 @@ export default class MongoOrderRepository implements IOrderRepository {
         .populate(populateClient)
         .populate(popuAccId, [popuPayment, popuOrders])
         .populate(popuUser, [popuEstablish, popuPass]);
-    }
-
-    async finishOrdersOnCloseAccount(accountId: string): Promise<void> {
-        await Orders.updateMany({
-            accoundId: new ObjectId(accountId)
-        }, {
-            $set: {
-                status: "finished",
-                "products.$[].setupIsFinished": true,
-                updated_at: new Date()
-            }
-        })
     }
 
     private getInstance = (data: IOrder, session?: ClientSession) : IOrderHandler => {
