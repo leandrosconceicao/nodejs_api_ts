@@ -422,7 +422,9 @@ export default class OrdersController {
 
     sendDataToFirebaseMiddleware = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
-        fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
+        // O aceite ainda não foi gravado; é publicado depois que o pedido existir
+        if (order.status !== OrderStatus.accepted || order.orderId)
+            fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
         next();
     }
 

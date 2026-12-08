@@ -136,6 +136,9 @@ export class OrdersMiddleware {
 
                 order = await this.orderRepository.acceptDeliveryOrder(deliveryOrder._id?.toString() ?? "", order as IOrder);
 
+                deliveryOrder.orderId = order._id;
+                fireAndReport(this.cloudService.addDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder));
+
                 req.result = order;
 
                 next();
