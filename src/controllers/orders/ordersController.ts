@@ -5,6 +5,7 @@ import { PeriodQuery } from "../../utils/PeriodQuery";
 import { Request, Response, NextFunction } from "express";
 import { IOrder, IOrderProduct, IOrderSearchQuery, Orders, OrderStatus, OrderType, orderValidation } from "../../models/Orders";
 import ApiResponse from "../../models/base/ApiResponse";
+import { isSuperUser } from "../../domain/policies/storePolicy";
 import NotFoundError from "../../models/errors/NotFound";
 import fireAndReport from "../../utils/fireAndReport";
 import LogsController from "../logs/logsController";
@@ -14,7 +15,7 @@ import IOrderRepository from "../../domain/interfaces/IOrderRepository";
 import ICloudService from "../../domain/interfaces/ICloudService";
 import IUserRepository from "../../domain/interfaces/IUserRepository";
 import { deliveryOrdersSearchValidation, deliveryOrdersUpdateValidation, deliveryOrdersValidation, IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
-import { OrderDto } from "../../domain/dtos/orders/orders_dto";
+import { OrderDto, PublicOrderDto } from "../../domain/dtos/orders/orders_dto";
 import { DeliveryOrderDto } from "../../domain/dtos/orders/delivery_orders_dto";
 import { applyCatalogPrices, assertStorePaymentMethod } from "../../domain/handlers/orders/orderPricing";
 
@@ -47,7 +48,11 @@ export default class OrdersController {
 
             const order = await this.orderRepository.findOne(id);
 
-            return ApiResponse.success(new OrderDto(order)).send(res);
+            // A rota atende também o cliente sem login: dados completos só para a loja do pedido
+            const user = req.autenticatedUser;
+            const isFromStore = !!user && (isSuperUser(user) || String(order.storeCode) === String(user.storeCode));
+
+            return ApiResponse.success(isFromStore ? new OrderDto(order) : new PublicOrderDto(order)).send(res);
         } catch (e) {
             next(e);
         }

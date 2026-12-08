@@ -61,3 +61,41 @@ export class OrderDto implements IOrder {
         return orders.map((e) => new OrderDto(e))
     }
 }
+
+/**
+ * Resposta para quem não é da loja do pedido (acompanhamento pelo cliente).
+ * Lista somente o que pode sair: nada de cliente, equipe, conta, pagamentos ou token de aviso.
+ */
+export class PublicOrderDto {
+    _id?: string | MongoId;
+    pedidosId?: number;
+    storeCode: string | MongoId;
+    orderType?: OrderType;
+    accepted?: boolean;
+    status?: OrderStatus;
+    createdAt?: Date;
+    products: IOrderProduct[];
+    paymentMethod: string | MongoId;
+    discount?: number;
+    deliveryTax?: number;
+    subTotal?: number;
+    totalProduct?: number;
+    totalTip?: number;
+
+    constructor(order: IOrder) {
+        this._id = order._id;
+        this.pedidosId = order.pedidosId;
+        this.storeCode = order.storeCode;
+        this.orderType = order.orderType;
+        this.accepted = order.accepted;
+        this.status = order.status;
+        this.createdAt = order.createdAt;
+        this.products = order.products;
+        this.paymentMethod = order.paymentMethod;
+        this.discount = order.discount;
+        this.deliveryTax = order.deliveryTax;
+        this.subTotal = order.subTotal;
+        this.totalProduct = order.totalProduct;
+        this.totalTip = order.totalTip;
+    }
+}

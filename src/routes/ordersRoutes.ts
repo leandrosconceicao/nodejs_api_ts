@@ -20,7 +20,7 @@ const orderMiddleware = container.resolve(OrdersMiddleware);
 
 export default express.Router()
     .get(Endpoints.orders, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
-    .get(`${Endpoints.orders}/:id`, publicReadLimit, orderController.findOne)
+    .get(`${Endpoints.orders}/:id`, publicReadLimit, optionalAuthenticate, orderController.findOne)
     .post(Endpoints.orders, optionalAuthenticate, anonymousOrderLimit, restrictCustomerOrder, storeOrderChecks, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
     .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
     .put(`${Endpoints.orders}/set_preparation/:id`, authenticate, ownRecords(Orders, (req) => req.params.id), orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
