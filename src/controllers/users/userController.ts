@@ -71,6 +71,12 @@ class UserController {
 
       assertCanPatchUser(req.autenticatedUser!, await this.userRepository.findOne(id), user);
 
+      // A obrigação de trocar só termina com a troca feita pela própria pessoa. A tela de edição
+      // envia `false` sempre que o reset não é pedido, o que liberaria a senha temporária
+      if (!user.changePassword) {
+        delete user.changePassword;
+      }
+
       if (user.pass) {
         user.pass = await hashPassword(user.pass);
       }
@@ -249,22 +255,6 @@ class UserController {
         fireAndReport(this.userRepository.updateUserToken(users.id, body.firebaseToken));
       }
       return ApiResponse.success(new UserDto(users)).send(res);
-    } catch (e) {
-      next(e);
-    }
-  }
-
-  updatePass = async (req: Request, res: Response, next: Function) => {
-    try {
-      const id = idValidation.parse(req.params.id);
-      const data = z.object({
-        activePassword: z.string().min(1),
-        newPassword: newPasswordValidation
-      }).parse(req.body);
-
-      await this.userRepository.updateUserPassword(id, data.activePassword, data.newPassword);
-
-      return ApiResponse.success().send(res);
     } catch (e) {
       next(e);
     }

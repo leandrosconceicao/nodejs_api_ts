@@ -2,6 +2,7 @@ import { injectable, registry, delay } from "tsyringe";
 import IAppRepository from "../domain/interfaces/IAppRepository";
 import { IApp, QuerySearch } from "../domain/types/IApp";
 import Apps from "../models/Apps";
+import compareVersions from "../utils/compareVersions";
 import BadRequestError from "../models/errors/BadRequest";
 import NotFoundError from "../models/errors/NotFound";
 import { deleteApp } from "firebase-admin";
@@ -29,7 +30,7 @@ export class MongoAppRepository implements IAppRepository {
 
     }
 
-    async validateVersion(appName: string, version: number): Promise<IApp> {
+    async validateVersion(appName: string, version: string): Promise<IApp> {
         const app = await Apps.findOne({
             appsName: appName
         })
@@ -37,10 +38,8 @@ export class MongoAppRepository implements IAppRepository {
         if (!app)
             throw new NotFoundError("App não localizado")
 
-        const serverVersion = parseInt(app.version.replaceAll(".", ""));
-        const hasNewVersion =  serverVersion > version;
-        if (hasNewVersion) 
-            throw new BadRequestError("Há uma nova versão do aplivativo disponível para atualização");
+        if (compareVersions(app.version, version) > 0)
+            throw new BadRequestError("Há uma nova versão do aplicativo disponível para atualização");
 
         return app;        
     }

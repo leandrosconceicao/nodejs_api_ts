@@ -203,5 +203,45 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(await Orders.countDocuments(), 1);
         const linked = await DeliveryOrders.findById(delivery);
         assert.equal(String(linked!.orderId), String((await Orders.findOne())!._id));
+        assert.equal(linked!.status, "accepted");
+    });
+
+    it("se o pedido não puder ser criado, o delivery continua pendente e aceita nova tentativa", async () => {
+        const repository = container.resolve<IOrderRepository>("IOrderRepository") as any;
+        const [store, delivery] = [id(), id()];
+        await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status: "pending", products: [] });
+        let unavailable = true;
+        Object.assign(repository, {
+            establishmentRepository: { checkOpening: async () => {}, validateDiscount: async () => {} },
+            productRepository: { validateProducts: async () => { if (unavailable) throw new Error("produto indisponível"); } },
+        });
+        const accept = async () => {
+            const checked = await repository.updateDeliveryOrder(String(store), String(delivery), { status: "accepted" });
+            assert.equal(checked.status, "accepted");
+            assert.equal((await DeliveryOrders.findById(delivery))!.status, "pending");
+            return repository.acceptDeliveryOrder(String(delivery), order(store, { orderType: "delivery" }));
+        };
+
+        await assert.rejects(accept(), /indisponível/);
+        assert.equal((await DeliveryOrders.findById(delivery))!.status, "pending");
+        assert.equal(await Orders.countDocuments(), 0);
+
+        unavailable = false;
+        const created = await accept();
+        const accepted = await DeliveryOrders.findById(delivery);
+        assert.deepEqual([accepted!.status, String(accepted!.orderId)], ["accepted", String(created._id)]);
+    });
+
+    it("delivery cancelado durante o aceite não gera pedido", async () => {
+        const repository = container.resolve<IOrderRepository>("IOrderRepository") as any;
+        const [store, delivery] = [id(), id()];
+        await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status: "cancelled", products: [] });
+        Object.assign(repository, {
+            establishmentRepository: { checkOpening: async () => {}, validateDiscount: async () => {} },
+            productRepository: { validateProducts: async () => {} },
+        });
+        await assert.rejects(repository.acceptDeliveryOrder(String(delivery), order(store, { orderType: "delivery" })));
+        assert.equal(await Orders.countDocuments(), 0);
+        assert.equal((await DeliveryOrders.findById(delivery))!.status, "cancelled");
     });
 });

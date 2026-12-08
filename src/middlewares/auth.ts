@@ -15,8 +15,7 @@ const claimsValidation = z.object({
 
 const invalidSession = () => new UnauthorizedError("Sessão inválida");
 
-/** Valida o token e carrega o usuário atual do banco em req.autenticatedUser. */
-export async function authenticate(req: Request, _: Response, next: NextFunction) {
+const validateSession = async (req: Request, next: NextFunction, allows: (user: IUsers) => boolean) => {
     try {
         const claims = claimsValidation.safeParse(TokenGenerator.verify(req.headers.authorization ?? ""));
 
@@ -31,12 +30,28 @@ export async function authenticate(req: Request, _: Response, next: NextFunction
         if (!user.isActive)
             throw new ForbiddenAcessError("Usuário não está ativo");
 
+        if (!allows(user))
+            throw new ForbiddenAcessError("Troque a senha temporária para continuar");
+
         req.autenticatedUser = user;
 
         next();
     } catch (e) {
         next(e);
     }
+};
+
+/**
+ * Valida o token e carrega o usuário atual do banco em req.autenticatedUser.
+ * Quem está com senha temporária é recusado até trocá-la.
+ */
+export function authenticate(req: Request, _: Response, next: NextFunction) {
+    return validateSession(req, next, (user) => !user.changePassword);
+}
+
+/** Como authenticate, mas libera a pessoa com senha temporária no próprio cadastro (`:id`), para a troca. */
+export function authenticateOwnPasswordChange(req: Request, _: Response, next: NextFunction) {
+    return validateSession(req, next, (user) => !user.changePassword || req.params.id === String(user.id));
 }
 
 /** Para rotas usadas também sem login: sem o cabeçalho, segue como cliente anônimo. */
