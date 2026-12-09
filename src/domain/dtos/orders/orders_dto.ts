@@ -76,6 +76,7 @@ export class PublicOrderDto {
     createdAt?: Date;
     products: IOrderProduct[];
     paymentMethod: string | MongoId;
+    paymentMethodDetail?: { _id?: string | MongoId, description?: string };
     discount?: number;
     deliveryTax?: number;
     subTotal?: number;
@@ -92,6 +93,9 @@ export class PublicOrderDto {
         this.createdAt = order.createdAt;
         this.products = order.products;
         this.paymentMethod = order.paymentMethod;
+        // Só o nome da forma de pagamento, para a confirmação do pedido
+        if (order.paymentMethodDetail)
+            this.paymentMethodDetail = { _id: order.paymentMethodDetail._id, description: order.paymentMethodDetail.description };
         this.discount = order.discount;
         this.deliveryTax = order.deliveryTax;
         this.subTotal = order.subTotal;

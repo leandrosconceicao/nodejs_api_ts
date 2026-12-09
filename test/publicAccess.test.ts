@@ -16,6 +16,7 @@ describe("consulta de pedido por ID", () => {
         products: [{ quantity: 1 }], paymentMethod: STORE, subTotal: 10, totalProduct: 10,
         client: { name: "Cliente", phoneNumber: "11999999999" }, firebaseToken: "token-de-aviso",
         createdBy: STORE, updatedBy: STORE, accountId: STORE,
+        paymentMethodDetail: { _id: OTHER, description: "PIX", taxes: 2.5, storeCode: STORE, created_by: STORE },
         userCreate: { email: "equipe@loja.com" }, accountDetail: {}, storeCodeDetail: {}, paymentDetail: {},
     };
     const personal = ["client", "firebaseToken", "createdBy", "updatedBy", "accountId",
@@ -39,6 +40,11 @@ describe("consulta de pedido por ID", () => {
                 [data.pedidosId, data.status, data.subTotal, data.products.length],
                 [7, "pending", 10, 1]);
         }
+    });
+
+    it("sem login, mostra só o nome da forma de pagamento", async () => {
+        const data = await find();
+        assert.deepEqual(data.paymentMethodDetail, { _id: OTHER, description: "PIX" });
     });
 
     it("a equipe da loja e o superusuário recebem o pedido completo", async () => {

@@ -272,6 +272,7 @@ interface IOrder {
   updatedBy?: string | MongoId,
   storeCode: string | MongoId,
   paymentMethod: string | MongoId,
+  paymentMethodDetail?: { _id?: string | MongoId, description?: string },
   createdAt?: Date,
   userCreate?: IUsers,
   accountDetail?: IAccount, 
