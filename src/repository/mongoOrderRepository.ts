@@ -24,6 +24,8 @@ import { refundPayments } from "../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../utils/transaction";
 import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
+import { CashRegister } from "../models/CashRegister";
+import ApiResponse from "../models/base/ApiResponse";
 import { assertDeliveryTransition, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
@@ -57,7 +59,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         })
     }
 
-    async updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>): Promise<IDeliveryOrder> {
+    async updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>, userId?: string): Promise<IDeliveryOrder> {
         
         const deliveryOrder = await DeliveryOrders.findOne({
             _id: new ObjectId(id),
@@ -115,12 +117,22 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (data.status !== OrderStatus.finished)
             return apply();
 
-        // A finalização e o pagamento são gravados juntos, uma única vez
+        if (!userId)
+            throw new BadRequestError("Usuário não identificado para finalizar o pedido.");
+
+        // A finalização e o pagamento são gravados juntos, uma única vez, no caixa de quem finaliza
         return inTransaction(async (session) => {
             const finished = await apply(session);
 
+            const openCash = await CashRegister.findOne({ created_by: new ObjectId(userId), status: "open" }, null, { session });
+
+            if (!openCash)
+                throw ApiResponse.forbidden("Usuário não possui caixa aberto");
+
             await new Payments({
                 storeCode: finished.storeCode,
+                cashRegisterId: openCash._id,
+                userCreate: new ObjectId(userId),
                 orderId: finished.orderId,
                 method: finished.paymentMethod,
                 total: finished.subTotal

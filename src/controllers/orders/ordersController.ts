@@ -353,7 +353,7 @@ export default class OrdersController {
             if (body.status === OrderStatus.cancelled)
                 throw new BadRequestError("Para cancelar o delivery use a rota de cancelamento (DELETE).");
 
-            const updatedOrder = await this.orderRepository.updateDeliveryOrder(storeCode, id, body);
+            const updatedOrder = await this.orderRepository.updateDeliveryOrder(storeCode, id, body, req.autenticatedUser?.id);
 
             req.result = updatedOrder;
 
