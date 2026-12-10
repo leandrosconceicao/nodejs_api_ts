@@ -25,6 +25,7 @@ import { refundPayments } from "../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../utils/transaction";
 import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
+import { PaymentMethods } from "../models/PaymentMethods";
 import { CashRegister } from "../models/CashRegister";
 import ApiResponse from "../models/base/ApiResponse";
 import { assertDeliveryTransition, DELIVERY_DUPLICATE_WINDOW_MS, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
@@ -75,6 +76,9 @@ export default class MongoOrderRepository implements IOrderRepository {
         
         if (data.status)
             assertDeliveryTransition(deliveryOrder.status, data.status);
+
+        if (data.denialReason && data.status !== OrderStatus.denied)
+            throw new BadRequestError("O motivo só pode ser informado ao recusar o pedido.");
         
         if (data.status === OrderStatus.finished && !deliveryOrder?.orderId)
             throw new BadRequestError("Pedido não pode ser finalizado, verifique se o pedido foi aceito.");
@@ -90,7 +94,8 @@ export default class MongoOrderRepository implements IOrderRepository {
         const update = <Partial<{
             orderId: object,
             status: OrderStatus,
-            client: IClientBasicInfo
+            client: IClientBasicInfo,
+            denialReason: string
         }>>{};
         
         if (data.client) update.client = data.client;
@@ -98,6 +103,8 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (data.orderId) update.orderId = new ObjectId(data.orderId.toString());
         
         if (data.status) update.status = data.status;
+
+        if (data.denialReason) update.denialReason = data.denialReason;
         
         // A condição de status é repetida na gravação: outra requisição pode ter encerrado o pedido
         const filter = {
@@ -189,7 +196,19 @@ export default class MongoOrderRepository implements IOrderRepository {
         // O cliente acompanha o pedido com este código; o ID sozinho não dá acesso aos dados pessoais
         order.trackingToken = randomBytes(18).toString("base64url");
         
-        return DeliveryOrders.create(order);
+        const delivery = new DeliveryOrders(order);
+
+        if (order.changeFor !== undefined) {
+            const isCash = await PaymentMethods.exists({ _id: String(order.paymentMethod), storeCode: order.storeCode.toString(), isCash: true, deleted: null });
+
+            if (!isCash)
+                throw new BadRequestError("Troco só se aplica ao pagamento em dinheiro.");
+
+            if (order.changeFor < (delivery.subTotal ?? 0))
+                throw new BadRequestError("O valor para troco deve ser maior ou igual ao total do pedido.");
+        }
+
+        return delivery.save();
     }
 
     async expireDeliveryOrders(storeCode: string, id?: string, now: Date = new Date()): Promise<IDeliveryOrder[]> {

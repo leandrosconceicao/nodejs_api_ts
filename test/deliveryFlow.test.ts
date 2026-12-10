@@ -59,10 +59,16 @@ describe("transições de status do delivery", () => {
 describe("dados do cliente no pedido de delivery", () => {
     const product = { productId: "aaaaaaaaaaaaaaaaaaaaaaaa", productName: "Pizza", quantity: 1, unitPrice: 1 };
     const client = { name: "Ana Souza", phoneNumber: "11999999999", address: "Rua A", city: "SP", district: "Centro", number: "10", state: "SP", zipCode: "01001000" };
-    const parse = (extra: object) => deliveryOrdersValidation.safeParse({
+    const parse = (extra: object, order: object = {}) => deliveryOrdersValidation.safeParse({
         storeCode: "aaaaaaaaaaaaaaaaaaaaaaaa", paymentMethod: "bbbbbbbbbbbbbbbbbbbbbbbb", deliveryDistrictId: "cccccccccccccccccccccccc",
-        products: [product], client: { ...client, ...extra },
+        products: [product], client: { ...client, ...extra }, ...order,
     }).success;
+
+    it("observação até 300 caracteres; troco positivo", () => {
+        assert.ok(parse({}, { observation: "x".repeat(300), changeFor: 50 }));
+        for (const bad of [{ observation: "x".repeat(301) }, { changeFor: 0 }, { changeFor: -5 }, { changeFor: "50" }])
+            assert.equal(parse({}, bad), false, JSON.stringify(bad));
+    });
 
     it("aceita o que o app envia e barra vazio, telefone inválido e texto gigante", () => {
         assert.ok(parse({}));
@@ -119,7 +125,7 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             products: [{ productId: product, productName: "Pizza", quantity: 1, unitPrice: 0.01 }], ...extra,
         }) as any;
 
-        const open = (customerService: boolean) => {
+        const open = (customerService: boolean, cash = false) => {
             const fake = {
                 services: { delivery: true, customer_service: customerService },
                 deliveryDistricts: [{ _id: district, description: "Centro", value: 7 }],
@@ -128,7 +134,8 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             mock.method(Establishments, "findById", async () => ({ tipValue: 0 }));
             mock.method(Products, "find", async () => [{ _id: product, storeCode: store, preco: 40, addOnes: [] }]);
             mock.method(AddOnes, "find", async () => []);
-            mock.method(PaymentMethods, "exists", async () => ({ _id: method }));
+            // a consulta de dinheiro (isCash) só acerta quando a forma é de dinheiro
+            mock.method(PaymentMethods, "exists", async (filter: any) => filter.isCash && !cash ? null : { _id: method });
         };
 
         it("loja fechada não recebe pedido", async () => {
@@ -302,13 +309,22 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             const [delivery, store] = [id(), id()];
             await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status, paymentMethod: id(), products: [], ...extra });
             const change = (to: any) => repository().updateDeliveryOrder(String(store), String(delivery), { status: to });
-            return { delivery, change, status: async () => (await DeliveryOrders.findById(delivery))!.status };
+            return { delivery, store, change, status: async () => (await DeliveryOrders.findById(delivery))!.status };
         };
 
         it("recusado é definitivo", async () => {
             const { change, status } = await create("denied");
             await assert.rejects(change("accepted"), message(/não permite alterações/));
             assert.equal(await status(), "denied");
+        });
+
+        it("o motivo da recusa fica gravado e só vale ao recusar", async () => {
+            const { delivery, change, store } = await create("pending");
+            await assert.rejects(repository().updateDeliveryOrder(String(store), String(delivery), { status: "accepted", denialReason: "Sem entregador" }), message(/só pode ser informado ao recusar/));
+            const denied = await repository().updateDeliveryOrder(String(store), String(delivery), { status: "denied", denialReason: "Sem entregador" });
+            assert.equal(denied.denialReason, "Sem entregador");
+            assert.equal((await DeliveryOrders.findById(delivery))!.status, "denied");
+            void change;
         });
 
         it("não volta uma etapa", async () => {

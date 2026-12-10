@@ -19,6 +19,8 @@ export class DeliveryOrderDto {
     products: IOrderProduct[];
     totalProduct?: number;
     observation?: string;
+    changeFor?: number;
+    denialReason?: string;
     trackingToken?: string;
 
     /** O código de acompanhamento só é incluído na resposta da criação do pedido. */
@@ -38,6 +40,8 @@ export class DeliveryOrderDto {
         this.products = order.products;
         this.totalProduct = order.totalProduct;
         this.observation = order.observation;
+        this.changeFor = order.changeFor;
+        this.denialReason = order.denialReason;
     }
 
     /** Para a lista da equipe: sem os produtos (o card não usa; o detalhe é buscado pelo ID). */

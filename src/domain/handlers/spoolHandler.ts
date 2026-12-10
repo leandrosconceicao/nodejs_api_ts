@@ -133,6 +133,14 @@ export default class SpoolHandler implements ISpoolHandler {
             encoder.text(`TOTAL: ${this.formatNumber(order.subTotal ?? 0)}`);
             
             encoder.newline().line("----------------------------");
+
+            if (order.changeFor) {
+                encoder.text(`LEVAR TROCO PARA: ${this.formatNumber(order.changeFor)}`).newline();
+            }
+
+            if (order.observation) {
+                encoder.text(`OBS: ${this.removerAcentos(order.observation)}`).newline().line("----------------------------");
+            }
         
             // ═══════════════════════════════════════════════════════════
             // INSTRUÇÕES DO ENTREGADOR
