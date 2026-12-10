@@ -156,9 +156,11 @@ export class OrdersMiddleware {
             if (order.orderType === OrderType.delivery) {
                 const deliveryOrder = await this.orderRepository.getDeliveryOrderByOrderId(order._id?.toString() ?? "");
                 if (deliveryOrder && deliveryOrder.status !== OrderStatus.cancelled) {
-                    await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
+                    const cancelled = await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
                         status: OrderStatus.cancelled
                     })
+
+                    fireAndReport(this.cloudService.addDeliveryOrder(cancelled.storeCode.toString(), cancelled));
                 }
             }
         } catch (e) {

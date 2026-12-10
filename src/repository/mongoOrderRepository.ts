@@ -24,6 +24,7 @@ import { refundPayments } from "../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../utils/transaction";
 import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
+import { assertDeliveryTransition, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -66,14 +67,11 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (!deliveryOrder)
             throw new NotFoundError("Pedido não localizado")
         
-        if (deliveryOrder.status === OrderStatus.cancelled || deliveryOrder.status === OrderStatus.finished)
+        if (TERMINAL_DELIVERY_STATUS.includes(deliveryOrder.status))
             throw new BadRequestError(`Status do pedido não permite alterações`)
         
-        if (deliveryOrder.status === OrderStatus.preparation && data.status === OrderStatus.preparation)
-            throw new BadRequestError("Pedido já está em produção")
-        
-        if (deliveryOrder.status === OrderStatus.pending && data.status == OrderStatus.preparation)
-            throw new BadRequestError("Pedido pendente não pode iniciar preparação, realize o aceite do pedido primeiro.")
+        if (data.status)
+            assertDeliveryTransition(deliveryOrder.status, data.status);
         
         if (data.status === OrderStatus.finished && !deliveryOrder?.orderId)
             throw new BadRequestError("Pedido não pode ser finalizado, verifique se o pedido foi aceito.");
@@ -101,7 +99,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         // A condição de status é repetida na gravação: outra requisição pode ter encerrado o pedido
         const filter = {
             _id: deliveryOrder._id,
-            status: { $nin: [OrderStatus.cancelled, OrderStatus.finished] }
+            status: { $nin: TERMINAL_DELIVERY_STATUS }
         };
         
         const apply = async (session?: ClientSession) => {
@@ -139,7 +137,10 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         if (!store.services.delivery)
             throw new BadRequestError("Serviço de delivery não está disponível no momento.");
-        
+
+        // O mesmo controle do aceite: a loja fechada não recebe pedidos novos
+        if (!store.services.customer_service)
+            throw new BadRequestError("Estabelecimento não está aberto no momento.");
 
         await assertStorePaymentMethod(order.storeCode.toString(), order.paymentMethod);
 
@@ -149,6 +150,8 @@ export default class MongoOrderRepository implements IOrderRepository {
             throw new NotFoundError("Bairro selecionado não foi localizado");
 
         order.deliveryTax = deliveryDiscrict.value;
+        // O bairro vem do cadastro da loja, não do texto digitado pelo cliente
+        order.client = { ...order.client, district: deliveryDiscrict.description };
 
         await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
         

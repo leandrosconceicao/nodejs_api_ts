@@ -17,6 +17,7 @@ const deliveryOrdersSchema = new mongoose.Schema({
     },
     client: clientBasicInfoSchema,
     deliveryTax: Number,
+    deliveryDistrictId: ObjectId,
     status: {
         type: String,
         default: 'pending',
