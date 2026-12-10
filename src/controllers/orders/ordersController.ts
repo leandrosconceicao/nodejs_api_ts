@@ -331,6 +331,17 @@ export default class OrdersController {
 
             const id = idValidation.parse(req.params.id);
     
+            // A rota atende também o cliente sem login: ele precisa do código de acompanhamento
+            const user = req.autenticatedUser;
+            const isFromStore = !!user && (isSuperUser(user) || String(user.storeCode) === storeCode);
+
+            if (!isFromStore) {
+                const token = typeof req.query.token === "string" ? req.query.token : "";
+
+                if (!token || !await this.orderRepository.hasDeliveryTrackingToken(storeCode, id, token))
+                    throw new NotFoundError("Pedido não localizado");
+            }
+
             const orderRequest = await this.orderRepository.getDeliveryOrderById(storeCode, id);
 
             ApiResponse.success(new DeliveryOrderDto(orderRequest)).send(res);

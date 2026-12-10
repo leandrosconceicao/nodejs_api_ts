@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "crypto";
 import { delay, inject, injectable, registry } from "tsyringe";
 import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType } from "../models/Orders";
@@ -173,8 +174,23 @@ export default class MongoOrderRepository implements IOrderRepository {
         order.client = { ...order.client, district: deliveryDiscrict.description };
 
         await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
+
+        // O cliente acompanha o pedido com este código; o ID sozinho não dá acesso aos dados pessoais
+        order.trackingToken = randomBytes(18).toString("base64url");
         
         return DeliveryOrders.create(order);
+    }
+
+    async hasDeliveryTrackingToken(storeCode: string, id: string, token: string): Promise<boolean> {
+        const delivery = await DeliveryOrders.findOne({
+            _id: new ObjectId(id),
+            storeCode: new ObjectId(storeCode),
+        }).select("+trackingToken");
+
+        const expected = Buffer.from(delivery?.trackingToken ?? "");
+        const received = Buffer.from(token);
+
+        return expected.length > 0 && expected.length === received.length && timingSafeEqual(expected, received);
     }
 
     async getDeliveryOrderById(storeCode: string, id: string): Promise<IDeliveryOrder> {

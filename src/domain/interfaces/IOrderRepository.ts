@@ -33,5 +33,6 @@ export default interface IOrderRepository {
 
     getDeliveryOrderByOrderId(orderId: string) : Promise<IDeliveryOrder | null>;
 
+    hasDeliveryTrackingToken(storeCode: string, id: string, token: string) : Promise<boolean>;
     updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>, userId?: string) : Promise<IDeliveryOrder>;
 }

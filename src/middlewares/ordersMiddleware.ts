@@ -1,3 +1,4 @@
+import { DeliveryOrderDto } from "../domain/dtos/orders/delivery_orders_dto";
 import {Request, Response, NextFunction} from "express";
 import { IAddOne, IOrder, IOrderProduct, OrderStatus, OrderType} from "../models/Orders";
 import ErrorAlerts from "../utils/errorAlerts";
@@ -258,6 +259,7 @@ export class OrdersMiddleware {
     sendDataToFirebase = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
         fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
-        return ApiResponse.success(order).send(res);
+        // Único momento em que o código de acompanhamento é devolvido
+        return ApiResponse.success(new DeliveryOrderDto(order, true)).send(res);
     }
 }

@@ -111,6 +111,56 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             assert.equal(String(saved.deliveryDistrictId), String(district));
             assert.equal(saved.client.district, "Centro");
             assert.equal(saved.deliveryTax, 7);
+            assert.ok(created.trackingToken && created.trackingToken.length >= 20);
+            assert.equal((await DeliveryOrders.findById(created._id).select("+trackingToken"))!.trackingToken, created.trackingToken);
+        });
+    });
+
+    describe("código de acompanhamento", () => {
+        const [store, other] = [String(id()), String(id())];
+        const seed = async () => {
+            const delivery = id();
+            await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: new mongoose.Types.ObjectId(store), status: "pending", paymentMethod: id(), products: [], trackingToken: "codigo-secreto", client: { name: "Ana", phoneNumber: "11999999999" } });
+            return String(delivery);
+        };
+        const get = async (delivery: string, { token, user }: { token?: string, user?: object } = {}) => {
+            const ctrl = container.resolve(OrdersController);
+            let body: any, error: any;
+            const res: any = { status: () => res, json: (value: unknown) => { body = value; } };
+            const req: any = { params: { storeCode: store, id: delivery }, query: token === undefined ? {} : { token }, autenticatedUser: user };
+            await ctrl.findDeliveryOrderById(req, res, (e: unknown) => { error = e; });
+            return { error, data: body ? JSON.parse(JSON.stringify(body)).dados : undefined };
+        };
+
+        it("sem o código, ou com código errado, o pedido não é localizado", async () => {
+            const delivery = await seed();
+            for (const token of [undefined, "", "errado", "codigo-secret", "codigo-secreto-"]) {
+                const result = await get(delivery, { token });
+                assert.equal(result.error?.response?.status, 404, String(token));
+                assert.equal(result.data, undefined);
+            }
+        });
+
+        it("com o código o cliente vê o pedido, sem o código na resposta", async () => {
+            const delivery = await seed();
+            const { error, data } = await get(delivery, { token: "codigo-secreto" });
+            assert.equal(error, undefined);
+            assert.equal(data.client.name, "Ana");
+            assert.equal("trackingToken" in data, false);
+        });
+
+        it("a equipe da loja e o superusuário consultam sem o código; outra loja não", async () => {
+            const delivery = await seed();
+            for (const user of [{ group_user: "2", storeCode: store }, { group_user: "99", storeCode: other }])
+                assert.equal((await get(delivery, { user })).error, undefined);
+            assert.equal((await get(delivery, { user: { group_user: "2", storeCode: other } })).error?.response?.status, 404);
+        });
+
+        it("o código é gerado na criação e não aparece nas consultas comuns", async () => {
+            const delivery = await seed();
+            assert.equal((await DeliveryOrders.findById(delivery))!.trackingToken, undefined);
+            assert.equal(await repository().hasDeliveryTrackingToken(store, delivery, "codigo-secreto"), true);
+            assert.equal(await repository().hasDeliveryTrackingToken(other, delivery, "codigo-secreto"), false);
         });
     });
 

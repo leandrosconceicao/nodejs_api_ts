@@ -18,6 +18,8 @@ const deliveryOrdersSchema = new mongoose.Schema({
     client: clientBasicInfoSchema,
     deliveryTax: Number,
     deliveryDistrictId: ObjectId,
+    // Código secreto do acompanhamento do cliente: só é devolvido ao criar o pedido
+    trackingToken: { type: String, select: false },
     status: {
         type: String,
         default: 'pending',

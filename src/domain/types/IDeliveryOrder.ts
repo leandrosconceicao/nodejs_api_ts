@@ -54,6 +54,7 @@ export interface IDeliveryOrder {
     _id?: string | MongoId,
     deliveryDistrictId: string | MongoId,
     deliveryTax?: number,
+    trackingToken?: string,
     subTotal?: number,
     orderId?: string | MongoId,
     storeCode: string | MongoId,
