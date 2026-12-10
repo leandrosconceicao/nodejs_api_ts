@@ -164,6 +164,80 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
         });
     });
 
+    describe("expiração dos pendentes", () => {
+        const now = new Date("2026-12-10T15:00:00Z");
+        const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+        const seed = async (status: string, minutes: number, store: object) => {
+            const delivery = id();
+            await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status, createdAt: ago(minutes), paymentMethod: id(), products: [], client: { name: "Ana" } });
+            return delivery;
+        };
+        const statusOf = async (delivery: object) => (await DeliveryOrders.findById(delivery))!.status;
+
+        it("cancela só o pendente com mais de 30 minutos, da loja consultada", async () => {
+            const [store, other] = [id(), id()];
+            const old = await seed("pending", 31, store);
+            const edge = await seed("pending", 30, store);
+            const recent = await seed("pending", 5, store);
+            const accepted = await seed("accepted", 120, store);
+            const foreign = await seed("pending", 120, other);
+
+            const expired = await repository().expireDeliveryOrders(String(store), undefined, now);
+
+            assert.deepEqual(expired.map((e: any) => String(e._id)), [String(old)]);
+            assert.equal(await statusOf(old), "cancelled");
+            assert.equal(await statusOf(edge), "pending");
+            assert.equal(await statusOf(recent), "pending");
+            assert.equal(await statusOf(accepted), "accepted");
+            assert.equal(await statusOf(foreign), "pending");
+        });
+
+        it("com o ID, só aquele pedido; repetir não cancela de novo", async () => {
+            const store = id();
+            const [first, second] = [await seed("pending", 40, store), await seed("pending", 50, store)];
+            assert.equal((await repository().expireDeliveryOrders(String(store), String(first), now)).length, 1);
+            assert.equal(await statusOf(second), "pending");
+            assert.equal((await repository().expireDeliveryOrders(String(store), String(first), now)).length, 0);
+        });
+
+        it("pedido aceito no mesmo instante não é cancelado", async () => {
+            const store = id();
+            const delivery = await seed("pending", 40, store);
+            const original = DeliveryOrders.find.bind(DeliveryOrders);
+            mock.method(DeliveryOrders, "find", (...args: any[]) => {
+                const query = (original as any)(...args);
+                const select = query.select.bind(query);
+                query.select = async (fields: string) => {
+                    const found = await select(fields);
+                    await DeliveryOrders.updateOne({ _id: delivery }, { status: "accepted" });
+                    return found;
+                };
+                return query;
+            });
+            assert.deepEqual(await repository().expireDeliveryOrders(String(store), undefined, now), []);
+            assert.equal(await statusOf(delivery), "accepted");
+        });
+
+        const get = async (store: object, delivery: object) => {
+            const published: any[] = [];
+            const ctrl = container.resolve(OrdersController) as any;
+            ctrl.cloudService = { addDeliveryOrder: async (_: string, d: any) => { published.push(d.status); } };
+            const res: any = { status: () => res, json: () => {} };
+            let error: any;
+            await ctrl.findDeliveryOrderById({ params: { storeCode: String(store), id: String(delivery) }, query: {}, autenticatedUser: { group_user: "2", storeCode: String(store) } }, res, (e: unknown) => { error = e; });
+            return { error, published };
+        };
+
+        it("a consulta do pedido cancela o vencido e publica o status no Firebase", async () => {
+            const store = id();
+            const delivery = await seed("pending", 60, store);
+            const result = await get(store, delivery);
+            assert.equal(result.error, undefined);
+            assert.equal(await statusOf(delivery), "cancelled");
+            assert.deepEqual(result.published, ["cancelled"]);
+        });
+    });
+
     describe("alterações de status", () => {
         const create = async (status: string, extra: object = {}) => {
             const [delivery, store] = [id(), id()];

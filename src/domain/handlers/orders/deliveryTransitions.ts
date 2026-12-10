@@ -1,6 +1,9 @@
 import BadRequestError from "../../../models/errors/BadRequest";
 import { OrderStatus } from "../../../models/Orders";
 
+/** Tempo máximo que um pedido de delivery espera pelo aceite da loja. */
+export const DELIVERY_PENDING_EXPIRATION_MS = 30 * 60 * 1000;
+
 /** Status em que o delivery não aceita mais alterações. */
 export const TERMINAL_DELIVERY_STATUS = [OrderStatus.cancelled, OrderStatus.finished, OrderStatus.denied];
 

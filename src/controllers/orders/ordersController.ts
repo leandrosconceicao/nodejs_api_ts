@@ -308,12 +308,25 @@ export default class OrdersController {
         }
     }
     
+    /** Cancela os pendentes vencidos e avisa o cliente pelo Firebase. Falha aqui não impede a consulta. */
+    private async expireDeliveryOrders(storeCode: string, id?: string): Promise<void> {
+        try {
+            const expired = await this.orderRepository.expireDeliveryOrders(storeCode, id);
+
+            expired.forEach((delivery) => fireAndReport(this.cloudService.addDeliveryOrder(storeCode, delivery)));
+        } catch (e) {
+            fireAndReport(Promise.reject(e));
+        }
+    }
+
     findAllDeliveryOrders = async (req: Request, res: Response, next: NextFunction) => {
         try {
 
             const storeCode = idValidation.parse(req.params.storeCode);
 
             const data = deliveryOrdersSearchValidation.parse(req.query);
+
+            await this.expireDeliveryOrders(storeCode);
     
             const orderRequest = await this.orderRepository.getDeliveryOrders(storeCode, data);
     
@@ -331,6 +344,8 @@ export default class OrdersController {
 
             const id = idValidation.parse(req.params.id);
     
+            await this.expireDeliveryOrders(storeCode, id);
+
             // A rota atende também o cliente sem login: ele precisa do código de acompanhamento
             const user = req.autenticatedUser;
             const isFromStore = !!user && (isSuperUser(user) || String(user.storeCode) === storeCode);
@@ -360,6 +375,8 @@ export default class OrdersController {
             const id = idValidation.parse(req.params.id);
 
             const body = deliveryOrdersUpdateValidation.parse(req.body);
+
+            await this.expireDeliveryOrders(storeCode, id);
 
             if (body.status === OrderStatus.cancelled)
                 throw new BadRequestError("Para cancelar o delivery use a rota de cancelamento (DELETE).");

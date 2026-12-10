@@ -27,7 +27,7 @@ import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
 import { CashRegister } from "../models/CashRegister";
 import ApiResponse from "../models/base/ApiResponse";
-import { assertDeliveryTransition, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
+import { assertDeliveryTransition, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -179,6 +179,30 @@ export default class MongoOrderRepository implements IOrderRepository {
         order.trackingToken = randomBytes(18).toString("base64url");
         
         return DeliveryOrders.create(order);
+    }
+
+    async expireDeliveryOrders(storeCode: string, id?: string, now: Date = new Date()): Promise<IDeliveryOrder[]> {
+        const candidates = await DeliveryOrders.find({
+            storeCode: new ObjectId(storeCode),
+            status: OrderStatus.pending,
+            createdAt: { $lt: new Date(now.getTime() - DELIVERY_PENDING_EXPIRATION_MS) },
+            ...(id && { _id: new ObjectId(id) })
+        }).select("_id");
+
+        const expired: IDeliveryOrder[] = [];
+
+        for (const { _id } of candidates) {
+            // Cada pedido é cancelado só se ainda estiver pendente: um aceite simultâneo vence
+            const cancelled = await DeliveryOrders.findOneAndUpdate(
+                { _id, status: OrderStatus.pending },
+                { status: OrderStatus.cancelled },
+                { new: true }
+            );
+
+            if (cancelled) expired.push(cancelled);
+        }
+
+        return expired;
     }
 
     async hasDeliveryTrackingToken(storeCode: string, id: string, token: string): Promise<boolean> {
