@@ -157,16 +157,18 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(await CashRegisterCompare.countDocuments(), 1);
     });
 
-    const onTheWay = async () => {
-        const [delivery, store] = [id(), id()];
+    const onTheWay = async (openCash = true) => {
+        const [delivery, store, user] = [id(), id(), id()];
+        if (openCash)
+            await CashRegister.collection.insertOne({ _id: id(), created_by: user, storeCode: store, status: "open" });
         await DeliveryOrders.collection.insertOne({
             _id: delivery, storeCode: store, status: "onTheWay", orderId: id(), paymentMethod: id(), deliveryTax: 5,
             products: [{ productId: id(), quantity: 2, unitPrice: 10 }],
         });
         const repository = container.resolve<IOrderRepository>("IOrderRepository");
-        const change = (status: any) => repository.updateDeliveryOrder(String(store), String(delivery), { status });
+        const change = (status: any) => repository.updateDeliveryOrder(String(store), String(delivery), { status }, String(user));
         const status = async () => (await DeliveryOrders.findById(delivery))!.status;
-        return { change, status };
+        return { change, status, user, repository, store, delivery };
     };
 
     it("finalizações simultâneas do delivery geram um único pagamento", async () => {
@@ -178,6 +180,44 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(payments[0].total, 25);
         assert.equal(await status(), "finished");
         await assert.rejects(change("cancelled"));
+    });
+
+    it("o pagamento da finalização vai para o caixa aberto de quem finaliza", async () => {
+        const { change, user } = await onTheWay();
+        await change("finished");
+        const cash = await CashRegister.findOne({ created_by: user });
+        const payment = (await Payments.findOne())!;
+        assert.equal(String(payment.cashRegisterId), String(cash!._id));
+        assert.equal(String(payment.userCreate), String(user));
+    });
+
+    it("ao finalizar, o pedido real sai da fila de produção; pedido cancelado continua cancelado", async () => {
+        const { change, delivery } = await onTheWay();
+        const orderId = (await DeliveryOrders.findById(delivery))!.orderId;
+        await Orders.collection.insertOne({ _id: orderId, status: "pending", storeCode: id(), products: [{ productId: id(), quantity: 1, unitPrice: 1 }] });
+        await change("finished");
+        const done = (await Orders.findById(orderId))!;
+        assert.equal(done.status, "finished");
+        assert.ok(done.products.every((p: any) => p.setupIsFinished));
+
+        const other = await onTheWay();
+        const cancelledId = (await DeliveryOrders.findById(other.delivery))!.orderId;
+        await Orders.collection.insertOne({ _id: cancelledId, status: "cancelled", storeCode: id(), products: [] });
+        await other.change("finished");
+        assert.equal((await Orders.findById(cancelledId))!.status, "cancelled");
+    });
+
+    it("sem caixa aberto o delivery não é finalizado", async () => {
+        const { change, status } = await onTheWay(false);
+        await assert.rejects(change("finished"), (e: any) => e?.response?.status === 403);
+        assert.equal(await status(), "onTheWay");
+        assert.equal(await Payments.countDocuments(), 0);
+    });
+
+    it("sem usuário identificado o delivery não é finalizado", async () => {
+        const { repository, store, delivery, status } = await onTheWay();
+        await assert.rejects(repository.updateDeliveryOrder(String(store), String(delivery), { status: "finished" }));
+        assert.equal(await status(), "onTheWay");
     });
 
     it("se o pagamento falhar, o delivery não é finalizado", async () => {

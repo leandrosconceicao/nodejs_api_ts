@@ -1,3 +1,4 @@
+import { DeliveryOrderDto } from "../domain/dtos/orders/delivery_orders_dto";
 import {Request, Response, NextFunction} from "express";
 import { IAddOne, IOrder, IOrderProduct, OrderStatus, OrderType} from "../models/Orders";
 import ErrorAlerts from "../utils/errorAlerts";
@@ -144,6 +145,11 @@ export class OrdersMiddleware {
                 next();
                 return;
             }
+
+            // Entregue: tira o pedido da tela de preparação
+            if (deliveryOrder.status === OrderStatus.finished && deliveryOrder.orderId)
+                fireAndReport(this.cloudService.removePreparationOrder({ _id: deliveryOrder.orderId, storeCode: deliveryOrder.storeCode } as IOrder));
+
             return ApiResponse.success().send(res);
         } catch (e) {
             next(e);
@@ -156,9 +162,11 @@ export class OrdersMiddleware {
             if (order.orderType === OrderType.delivery) {
                 const deliveryOrder = await this.orderRepository.getDeliveryOrderByOrderId(order._id?.toString() ?? "");
                 if (deliveryOrder && deliveryOrder.status !== OrderStatus.cancelled) {
-                    await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
+                    const cancelled = await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
                         status: OrderStatus.cancelled
                     })
+
+                    fireAndReport(this.cloudService.addDeliveryOrder(cancelled.storeCode.toString(), cancelled));
                 }
             }
         } catch (e) {
@@ -251,6 +259,7 @@ export class OrdersMiddleware {
     sendDataToFirebase = async (req: Request, res: Response, next: NextFunction) => {
         const order = req.result as IDeliveryOrder;
         fireAndReport(this.cloudService.addDeliveryOrder(order.storeCode.toString(), order));
-        return ApiResponse.success(order).send(res);
+        // Único momento em que o código de acompanhamento é devolvido
+        return ApiResponse.success(new DeliveryOrderDto(order, true)).send(res);
     }
 }
