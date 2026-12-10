@@ -40,6 +40,11 @@ export class DeliveryOrderDto {
         this.observation = order.observation;
     }
 
+    /** Para a lista da equipe: sem os produtos (o card não usa; o detalhe é buscado pelo ID). */
+    static toSummaryList(orders: IDeliveryOrder[]) {
+        return orders.map((e) => Object.assign(new DeliveryOrderDto(e), { products: [] }))
+    }
+
     static toList(orders: IDeliveryOrder[]) {
         return orders.map((e) => new DeliveryOrderDto(e))
     }

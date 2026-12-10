@@ -150,7 +150,20 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             assert.equal(await DeliveryOrders.countDocuments(), 3);
         });
 
-        it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {
+        it("a lista da equipe vem sem produtos, com totais corretos; o detalhe continua completo", async () => {
+        const store = id();
+        const base = { storeCode: store, status: "pending", paymentMethod: id(), deliveryTax: 5, client: { name: "Ana" },
+            products: [{ productId: id(), quantity: 2, unitPrice: 10 }] };
+        const first = (await DeliveryOrders.collection.insertMany([{ ...base, createdAt: new Date() }, { ...base, createdAt: new Date() }])).insertedIds[0];
+        const groups = await repository().getDeliveryOrders(String(store), {});
+        const pending = groups.find((g: any) => g.status === "pending");
+        assert.equal(pending.quantity, 2);
+        assert.equal(pending.totalValue, 50);
+        assert.ok(pending.orders.every((o: any) => o.products.length === 0 && o.subTotal === 25 && o.client.name === "Ana"));
+        assert.equal((await repository().getDeliveryOrderById(String(store), String(first))).products.length, 1);
+    });
+
+    it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {
             open(true);
             const created = await repository().requestDeliveryOrder(request());
             const saved = (await DeliveryOrders.findById(created._id).lean())!;

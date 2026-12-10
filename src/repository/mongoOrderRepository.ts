@@ -355,7 +355,7 @@ export default class MongoOrderRepository implements IOrderRepository {
                 statusFilter.quantity = e.quantity;
                 statusFilter.totalDeliveryTax = e.totalDeliveryTax;
                 statusFilter.totalValue = e.totalValue;
-                statusFilter.orders = DeliveryOrderDto.toList(e.orders);
+                statusFilter.orders = DeliveryOrderDto.toSummaryList(e.orders);
             }
         })
 
