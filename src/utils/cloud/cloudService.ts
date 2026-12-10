@@ -16,6 +16,8 @@ import { IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
 import { Users } from "../../models/Users";
 import { IEstablishments } from "../../models/Establishments";
 
+import { expiredKeys } from "./expiredKeys";
+
 const PREPARATION_PATH = "preparation";
 const WITHDRAW_PATH = "withdraw";
 const DELIVERY_PATH = "delivery";
@@ -259,39 +261,23 @@ export default class CloudService implements ICloudService {
         return parsedOrder;
     }
 
+    // A preparação e os nós de acompanhamento (retirada e delivery) saem depois do prazo configurado da loja
     checkPreparationOrders = async (companyId: string, days: number): Promise<void> => {
-        const db = getDatabase();
-        
-        const ref = (isDevelopment ? db.ref(enviroment).child(companyId) : db.ref(companyId)).child(PREPARATION_PATH);
+        const store = this.storeRef(companyId);
+        let removed = 0;
 
-        const getRef = await ref.get();
+        for (const path of [PREPARATION_PATH, WITHDRAW_PATH, DELIVERY_PATH]) {
+            const ref = store.child(path);
+            const old = expiredKeys((await ref.get()).val(), days);
 
-        const oldOrders = <string[]>[];
-
-        getRef.forEach((e) => {
-            const data = e.toJSON() as any;
-            const orderCreation = new Date(data.createdAt);
-
-            const now = new Date();
-
-            const diffTime = Math.abs(now.getTime() - orderCreation.getTime());
-
-            const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-            if (diffDays > days) {
-                oldOrders.push(e.key);
-            }
-        });
-
-        if (oldOrders.length === 0) {
-            return;
+            await Promise.all(old.map((key) => ref.child(key).remove()));
+            removed += old.length;
         }
-        
-        await Promise.all(oldOrders.map((e: string) => ref.child(e).remove()))
 
-        this.sender.infoAlert(`Processamento de limpeza de ordens antigas finalizado`);
-
+        if (removed > 0)
+            this.sender.infoAlert(`Processamento de limpeza de ordens antigas finalizado`);
     }
+
     deleteBucketFile = async (path: string): Promise<void> => {
         try {
             const bucket = getStorage().bucket();

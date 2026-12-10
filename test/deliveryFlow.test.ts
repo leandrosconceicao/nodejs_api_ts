@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { container } from "tsyringe";
 import { assertDeliveryTransition } from "../src/domain/handlers/orders/deliveryTransitions";
+import { expiredKeys } from "../src/utils/cloud/expiredKeys";
+import { deliveryOrdersValidation } from "../src/domain/types/IDeliveryOrder";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { OrdersMiddleware } from "../src/middlewares/ordersMiddleware";
 import OrdersController from "../src/controllers/orders/ordersController";
@@ -51,6 +53,37 @@ describe("transições de status do delivery", () => {
 
     it("qualquer etapa aberta pode ser cancelada", () => {
         for (const from of [S.accepted, S.preparation, S.onTheWay]) assert.ok(allowed(from, S.cancelled), from);
+    });
+});
+
+describe("dados do cliente no pedido de delivery", () => {
+    const product = { productId: "aaaaaaaaaaaaaaaaaaaaaaaa", productName: "Pizza", quantity: 1, unitPrice: 1 };
+    const client = { name: "Ana Souza", phoneNumber: "11999999999", address: "Rua A", city: "SP", district: "Centro", number: "10", state: "SP", zipCode: "01001000" };
+    const parse = (extra: object) => deliveryOrdersValidation.safeParse({
+        storeCode: "aaaaaaaaaaaaaaaaaaaaaaaa", paymentMethod: "bbbbbbbbbbbbbbbbbbbbbbbb", deliveryDistrictId: "cccccccccccccccccccccccc",
+        products: [product], client: { ...client, ...extra },
+    }).success;
+
+    it("aceita o que o app envia e barra vazio, telefone inválido e texto gigante", () => {
+        assert.ok(parse({}));
+        assert.ok(parse({ number: "S/N", complement: undefined }));
+        for (const bad of [{ name: " " }, { name: "A" }, { phoneNumber: "123" }, { phoneNumber: "11 99999-9999" }, { address: "" },
+            { name: "x".repeat(101) }, { address: "x".repeat(151) }, { complement: "x".repeat(101) }])
+            assert.equal(parse(bad), false, JSON.stringify(bad));
+    });
+});
+
+describe("limpeza dos nós do Firebase", () => {
+    const now = new Date("2026-12-10T12:00:00Z");
+    it("remove só os nós com data mais antiga que o prazo", () => {
+        const nodes = {
+            velho: { createdAt: "2026-11-01T00:00:00Z" },
+            recente: { createdAt: "2026-12-09T00:00:00Z" },
+            semData: {},
+            invalida: { createdAt: "abc" },
+        };
+        assert.deepEqual(expiredKeys(nodes, 7, now), ["velho"]);
+        assert.deepEqual(expiredKeys(null, 7, now), []);
     });
 });
 
@@ -102,6 +135,19 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             open(false);
             await assert.rejects(repository().requestDeliveryOrder(request()), message(/não está aberto/));
             assert.equal(await DeliveryOrders.countDocuments(), 0);
+        });
+
+        it("envio duplicado do mesmo telefone é barrado; outro telefone ou pedido antigo passa", async () => {
+            open(true);
+            await repository().requestDeliveryOrder(request());
+            await assert.rejects(repository().requestDeliveryOrder(request()), message(/Já recebemos um pedido/));
+            const other = request();
+            other.client.phoneNumber = "11888888888";
+            await repository().requestDeliveryOrder(other);
+            // createdAt é imutável no modelo: o atraso é gravado direto na coleção
+            await DeliveryOrders.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 3 * 60_000) } });
+            await repository().requestDeliveryOrder(request());
+            assert.equal(await DeliveryOrders.countDocuments(), 3);
         });
 
         it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {

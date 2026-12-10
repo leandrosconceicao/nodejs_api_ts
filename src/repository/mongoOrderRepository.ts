@@ -27,7 +27,7 @@ import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
 import { CashRegister } from "../models/CashRegister";
 import ApiResponse from "../models/base/ApiResponse";
-import { assertDeliveryTransition, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
+import { assertDeliveryTransition, DELIVERY_DUPLICATE_WINDOW_MS, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -172,6 +172,17 @@ export default class MongoOrderRepository implements IOrderRepository {
         order.deliveryTax = deliveryDiscrict.value;
         // O bairro vem do cadastro da loja, não do texto digitado pelo cliente
         order.client = { ...order.client, district: deliveryDiscrict.description };
+
+        // Barra o envio em duplicidade (duplo clique, reenvio) sem impedir um novo pedido minutos depois
+        const duplicated = await DeliveryOrders.exists({
+            storeCode: new ObjectId(order.storeCode.toString()),
+            "client.phoneNumber": order.client.phoneNumber,
+            status: OrderStatus.pending,
+            createdAt: { $gte: new Date(Date.now() - DELIVERY_DUPLICATE_WINDOW_MS) }
+        });
+
+        if (duplicated)
+            throw new BadRequestError("Já recebemos um pedido com este telefone. Aguarde a confirmação da loja.");
 
         await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
 
