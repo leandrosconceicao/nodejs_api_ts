@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "crypto";
 import { delay, inject, injectable, registry } from "tsyringe";
 import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType } from "../models/Orders";
@@ -24,6 +25,9 @@ import { refundPayments } from "../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../utils/transaction";
 import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
+import { CashRegister } from "../models/CashRegister";
+import ApiResponse from "../models/base/ApiResponse";
+import { assertDeliveryTransition, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -56,7 +60,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         })
     }
 
-    async updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>): Promise<IDeliveryOrder> {
+    async updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>, userId?: string): Promise<IDeliveryOrder> {
         
         const deliveryOrder = await DeliveryOrders.findOne({
             _id: new ObjectId(id),
@@ -66,14 +70,11 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (!deliveryOrder)
             throw new NotFoundError("Pedido não localizado")
         
-        if (deliveryOrder.status === OrderStatus.cancelled || deliveryOrder.status === OrderStatus.finished)
+        if (TERMINAL_DELIVERY_STATUS.includes(deliveryOrder.status))
             throw new BadRequestError(`Status do pedido não permite alterações`)
         
-        if (deliveryOrder.status === OrderStatus.preparation && data.status === OrderStatus.preparation)
-            throw new BadRequestError("Pedido já está em produção")
-        
-        if (deliveryOrder.status === OrderStatus.pending && data.status == OrderStatus.preparation)
-            throw new BadRequestError("Pedido pendente não pode iniciar preparação, realize o aceite do pedido primeiro.")
+        if (data.status)
+            assertDeliveryTransition(deliveryOrder.status, data.status);
         
         if (data.status === OrderStatus.finished && !deliveryOrder?.orderId)
             throw new BadRequestError("Pedido não pode ser finalizado, verifique se o pedido foi aceito.");
@@ -101,7 +102,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         // A condição de status é repetida na gravação: outra requisição pode ter encerrado o pedido
         const filter = {
             _id: deliveryOrder._id,
-            status: { $nin: [OrderStatus.cancelled, OrderStatus.finished] }
+            status: { $nin: TERMINAL_DELIVERY_STATUS }
         };
         
         const apply = async (session?: ClientSession) => {
@@ -117,16 +118,33 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (data.status !== OrderStatus.finished)
             return apply();
 
-        // A finalização e o pagamento são gravados juntos, uma única vez
+        if (!userId)
+            throw new BadRequestError("Usuário não identificado para finalizar o pedido.");
+
+        // A finalização e o pagamento são gravados juntos, uma única vez, no caixa de quem finaliza
         return inTransaction(async (session) => {
             const finished = await apply(session);
 
+            const openCash = await CashRegister.findOne({ created_by: new ObjectId(userId), status: "open" }, null, { session });
+
+            if (!openCash)
+                throw ApiResponse.forbidden("Usuário não possui caixa aberto");
+
             await new Payments({
                 storeCode: finished.storeCode,
+                cashRegisterId: openCash._id,
+                userCreate: new ObjectId(userId),
                 orderId: finished.orderId,
                 method: finished.paymentMethod,
                 total: finished.subTotal
             }).save({ session });
+
+            // Entregue: o pedido real sai da fila de produção (a não ser que já tenha sido cancelado)
+            await Orders.updateOne(
+                { _id: finished.orderId, status: { $ne: OrderStatus.cancelled } },
+                { status: OrderStatus.finished, "products.$[].setupIsFinished": true, updated_by: new ObjectId(userId) },
+                { session }
+            );
 
             return finished;
         });
@@ -139,7 +157,10 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         if (!store.services.delivery)
             throw new BadRequestError("Serviço de delivery não está disponível no momento.");
-        
+
+        // O mesmo controle do aceite: a loja fechada não recebe pedidos novos
+        if (!store.services.customer_service)
+            throw new BadRequestError("Estabelecimento não está aberto no momento.");
 
         await assertStorePaymentMethod(order.storeCode.toString(), order.paymentMethod);
 
@@ -149,10 +170,51 @@ export default class MongoOrderRepository implements IOrderRepository {
             throw new NotFoundError("Bairro selecionado não foi localizado");
 
         order.deliveryTax = deliveryDiscrict.value;
+        // O bairro vem do cadastro da loja, não do texto digitado pelo cliente
+        order.client = { ...order.client, district: deliveryDiscrict.description };
 
         await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
+
+        // O cliente acompanha o pedido com este código; o ID sozinho não dá acesso aos dados pessoais
+        order.trackingToken = randomBytes(18).toString("base64url");
         
         return DeliveryOrders.create(order);
+    }
+
+    async expireDeliveryOrders(storeCode: string, id?: string, now: Date = new Date()): Promise<IDeliveryOrder[]> {
+        const candidates = await DeliveryOrders.find({
+            storeCode: new ObjectId(storeCode),
+            status: OrderStatus.pending,
+            createdAt: { $lt: new Date(now.getTime() - DELIVERY_PENDING_EXPIRATION_MS) },
+            ...(id && { _id: new ObjectId(id) })
+        }).select("_id");
+
+        const expired: IDeliveryOrder[] = [];
+
+        for (const { _id } of candidates) {
+            // Cada pedido é cancelado só se ainda estiver pendente: um aceite simultâneo vence
+            const cancelled = await DeliveryOrders.findOneAndUpdate(
+                { _id, status: OrderStatus.pending },
+                { status: OrderStatus.cancelled },
+                { new: true }
+            );
+
+            if (cancelled) expired.push(cancelled);
+        }
+
+        return expired;
+    }
+
+    async hasDeliveryTrackingToken(storeCode: string, id: string, token: string): Promise<boolean> {
+        const delivery = await DeliveryOrders.findOne({
+            _id: new ObjectId(id),
+            storeCode: new ObjectId(storeCode),
+        }).select("+trackingToken");
+
+        const expected = Buffer.from(delivery?.trackingToken ?? "");
+        const received = Buffer.from(token);
+
+        return expected.length > 0 && expected.length === received.length && timingSafeEqual(expected, received);
     }
 
     async getDeliveryOrderById(storeCode: string, id: string): Promise<IDeliveryOrder> {

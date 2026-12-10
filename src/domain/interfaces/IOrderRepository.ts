@@ -33,5 +33,8 @@ export default interface IOrderRepository {
 
     getDeliveryOrderByOrderId(orderId: string) : Promise<IDeliveryOrder | null>;
 
-    updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>) : Promise<IDeliveryOrder>;
+    /** Cancela os pedidos de delivery pendentes há mais de 30 minutos (de um pedido, se informado) e devolve os cancelados. */
+    expireDeliveryOrders(storeCode: string, id?: string, now?: Date) : Promise<IDeliveryOrder[]>;
+    hasDeliveryTrackingToken(storeCode: string, id: string, token: string) : Promise<boolean>;
+    updateDeliveryOrder(storeCode: string, id: string, data: Partial<IDeliveryOrder>, userId?: string) : Promise<IDeliveryOrder>;
 }

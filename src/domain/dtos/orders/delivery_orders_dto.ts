@@ -19,8 +19,11 @@ export class DeliveryOrderDto {
     products: IOrderProduct[];
     totalProduct?: number;
     observation?: string;
+    trackingToken?: string;
 
-    constructor(order: IDeliveryOrder) {
+    /** O código de acompanhamento só é incluído na resposta da criação do pedido. */
+    constructor(order: IDeliveryOrder, includeTrackingToken = false) {
+        if (includeTrackingToken) this.trackingToken = order.trackingToken;
         this._id = order._id;
         this.deliveryDistrictId = order.deliveryDistrictId;
         this.deliveryTax = order.deliveryTax;

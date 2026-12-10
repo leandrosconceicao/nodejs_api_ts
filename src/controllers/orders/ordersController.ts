@@ -7,6 +7,8 @@ import { IOrder, IOrderProduct, IOrderSearchQuery, Orders, OrderStatus, OrderTyp
 import ApiResponse from "../../models/base/ApiResponse";
 import { isSuperUser } from "../../domain/policies/storePolicy";
 import NotFoundError from "../../models/errors/NotFound";
+import BadRequestError from "../../models/errors/BadRequest";
+import { TERMINAL_DELIVERY_STATUS } from "../../domain/handlers/orders/deliveryTransitions";
 import fireAndReport from "../../utils/fireAndReport";
 import LogsController from "../logs/logsController";
 import { autoInjectable, inject } from "tsyringe";
@@ -306,12 +308,25 @@ export default class OrdersController {
         }
     }
     
+    /** Cancela os pendentes vencidos e avisa o cliente pelo Firebase. Falha aqui não impede a consulta. */
+    private async expireDeliveryOrders(storeCode: string, id?: string): Promise<void> {
+        try {
+            const expired = await this.orderRepository.expireDeliveryOrders(storeCode, id);
+
+            expired.forEach((delivery) => fireAndReport(this.cloudService.addDeliveryOrder(storeCode, delivery)));
+        } catch (e) {
+            fireAndReport(Promise.reject(e));
+        }
+    }
+
     findAllDeliveryOrders = async (req: Request, res: Response, next: NextFunction) => {
         try {
 
             const storeCode = idValidation.parse(req.params.storeCode);
 
             const data = deliveryOrdersSearchValidation.parse(req.query);
+
+            await this.expireDeliveryOrders(storeCode);
     
             const orderRequest = await this.orderRepository.getDeliveryOrders(storeCode, data);
     
@@ -329,6 +344,19 @@ export default class OrdersController {
 
             const id = idValidation.parse(req.params.id);
     
+            await this.expireDeliveryOrders(storeCode, id);
+
+            // A rota atende também o cliente sem login: ele precisa do código de acompanhamento
+            const user = req.autenticatedUser;
+            const isFromStore = !!user && (isSuperUser(user) || String(user.storeCode) === storeCode);
+
+            if (!isFromStore) {
+                const token = typeof req.query.token === "string" ? req.query.token : "";
+
+                if (!token || !await this.orderRepository.hasDeliveryTrackingToken(storeCode, id, token))
+                    throw new NotFoundError("Pedido não localizado");
+            }
+
             const orderRequest = await this.orderRepository.getDeliveryOrderById(storeCode, id);
 
             ApiResponse.success(new DeliveryOrderDto(orderRequest)).send(res);
@@ -348,7 +376,12 @@ export default class OrdersController {
 
             const body = deliveryOrdersUpdateValidation.parse(req.body);
 
-            const updatedOrder = await this.orderRepository.updateDeliveryOrder(storeCode, id, body);
+            await this.expireDeliveryOrders(storeCode, id);
+
+            if (body.status === OrderStatus.cancelled)
+                throw new BadRequestError("Para cancelar o delivery use a rota de cancelamento (DELETE).");
+
+            const updatedOrder = await this.orderRepository.updateDeliveryOrder(storeCode, id, body, req.autenticatedUser?.id);
 
             req.result = updatedOrder;
 
@@ -359,18 +392,36 @@ export default class OrdersController {
         }
     }
 
+    /**
+     * Cancela o delivery. Se já foi aceito, cancela também o pedido real (com o estorno dos pagamentos)
+     * e segue a mesma cadeia do cancelamento de pedido: preparo, fila de impressão e Firebase.
+     */
     cancelDeliveryOrder = async (req: Request, res: Response, next: NextFunction) => {
         try {
-            const storeCode = req.params.storeCode;
-            const id = req.params.id;
+            const storeCode = idValidation.parse(req.params.storeCode);
+            const id = idValidation.parse(req.params.id);
 
-            const deliveryOrder = await this.orderRepository.getDeliveryOrderById(storeCode.toString(), id.toString());
+            const deliveryOrder = await this.orderRepository.getDeliveryOrderById(storeCode, id);
 
-            const deletedDeliveryOrder = await this.orderRepository.updateDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder._id?.toString() ?? "", {
-                status: OrderStatus.cancelled,
-            })
+            if (TERMINAL_DELIVERY_STATUS.includes(deliveryOrder.status))
+                throw new BadRequestError("Status do pedido não permite cancelamento");
 
-            return ApiResponse.success(deletedDeliveryOrder).send(res);
+            if (!deliveryOrder.orderId) {
+                const cancelled = await this.orderRepository.updateDeliveryOrder(storeCode, id, { status: OrderStatus.cancelled });
+
+                fireAndReport(this.cloudService.addDeliveryOrder(storeCode, cancelled));
+
+                return ApiResponse.success(cancelled).send(res);
+            }
+
+            const order = await this.orderRepository.delete(deliveryOrder.orderId.toString(), req.autenticatedUser?.id);
+
+            if (!order)
+                throw new NotFoundError("Pedido não localizado");
+
+            req.result = order;
+
+            next();
 
         } catch (e) {
             next(e);
