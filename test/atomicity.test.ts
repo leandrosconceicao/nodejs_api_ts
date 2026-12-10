@@ -191,6 +191,22 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(String(payment.userCreate), String(user));
     });
 
+    it("ao finalizar, o pedido real sai da fila de produção; pedido cancelado continua cancelado", async () => {
+        const { change, delivery } = await onTheWay();
+        const orderId = (await DeliveryOrders.findById(delivery))!.orderId;
+        await Orders.collection.insertOne({ _id: orderId, status: "pending", storeCode: id(), products: [{ productId: id(), quantity: 1, unitPrice: 1 }] });
+        await change("finished");
+        const done = (await Orders.findById(orderId))!;
+        assert.equal(done.status, "finished");
+        assert.ok(done.products.every((p: any) => p.setupIsFinished));
+
+        const other = await onTheWay();
+        const cancelledId = (await DeliveryOrders.findById(other.delivery))!.orderId;
+        await Orders.collection.insertOne({ _id: cancelledId, status: "cancelled", storeCode: id(), products: [] });
+        await other.change("finished");
+        assert.equal((await Orders.findById(cancelledId))!.status, "cancelled");
+    });
+
     it("sem caixa aberto o delivery não é finalizado", async () => {
         const { change, status } = await onTheWay(false);
         await assert.rejects(change("finished"), (e: any) => e?.response?.status === 403);

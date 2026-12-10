@@ -144,6 +144,11 @@ export class OrdersMiddleware {
                 next();
                 return;
             }
+
+            // Entregue: tira o pedido da tela de preparação
+            if (deliveryOrder.status === OrderStatus.finished && deliveryOrder.orderId)
+                fireAndReport(this.cloudService.removePreparationOrder({ _id: deliveryOrder.orderId, storeCode: deliveryOrder.storeCode } as IOrder));
+
             return ApiResponse.success().send(res);
         } catch (e) {
             next(e);

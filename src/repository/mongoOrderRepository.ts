@@ -138,6 +138,13 @@ export default class MongoOrderRepository implements IOrderRepository {
                 total: finished.subTotal
             }).save({ session });
 
+            // Entregue: o pedido real sai da fila de produção (a não ser que já tenha sido cancelado)
+            await Orders.updateOne(
+                { _id: finished.orderId, status: { $ne: OrderStatus.cancelled } },
+                { status: OrderStatus.finished, "products.$[].setupIsFinished": true, updated_by: new ObjectId(userId) },
+                { session }
+            );
+
             return finished;
         });
 
