@@ -17,6 +17,7 @@ import { PaymentMethods } from "../src/models/PaymentMethods";
 import { Payments } from "../src/models/Payments";
 import { Products } from "../src/models/products/Products";
 import { AddOnes } from "../src/models/products/AddOnes";
+import NotFoundError from "../src/models/errors/NotFound";
 
 const S = OrderStatus;
 const message = (pattern: RegExp) => (e: any) => pattern.test(e?.response?.message ?? "");
@@ -76,6 +77,26 @@ describe("dados do cliente no pedido de delivery", () => {
         for (const bad of [{ name: " " }, { name: "A" }, { phoneNumber: "123" }, { phoneNumber: "11 99999-9999" }, { address: "" },
             { name: "x".repeat(101) }, { address: "x".repeat(151) }, { complement: "x".repeat(101) }])
             assert.equal(parse(bad), false, JSON.stringify(bad));
+    });
+});
+
+describe("impressão ao aceitar o delivery", () => {
+    it("pede o comprovante de entrega e segue a rota; loja sem impressora de entrega não trava", async () => {
+        const [store, delivery, order] = [id(), id(), id()];
+        const spools: any[] = [];
+        const middleware = container.resolve(OrdersMiddleware) as any;
+        middleware.orderRepository = { acceptDeliveryOrder: async () => ({ _id: order }) };
+        middleware.cloudService = {
+            addDeliveryOrder: async () => {},
+            pushSpoolData: async (spool: any) => { spools.push(spool); throw new NotFoundError("Fila de impressão não está habilitada"); },
+        };
+        const req: any = { result: { _id: delivery, storeCode: store, status: "accepted", client: {}, products: [] } };
+        let passed = false;
+        await middleware.manageDeliveryOrder(req, {}, () => { passed = true; });
+        await new Promise((r) => setImmediate(r));
+        assert.ok(passed);
+        assert.equal(String(req.result._id), String(order));
+        assert.deepEqual(spools.map((s) => [s.type, s.deliveryId]), [["delivery", String(delivery)]]);
     });
 });
 

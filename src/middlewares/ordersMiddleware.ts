@@ -7,6 +7,7 @@ import { autoInjectable, inject } from "tsyringe";
 import ICloudService, { INotification } from "../domain/interfaces/ICloudService";
 import ApiResponse from "../models/base/ApiResponse";
 import { IDeliveryOrder } from "../domain/types/IDeliveryOrder";
+import { SpoolType } from "../domain/types/IPrinterSpool";
 import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import IUserRepository from "../domain/interfaces/IUserRepository";
 import mongoose from "mongoose";
@@ -115,6 +116,19 @@ export class OrdersMiddleware {
         ApiResponse.success(data.order).send(res);
     }
 
+    /** Comprovante de entrega (endereço, troco, observação), além do recibo do pedido que sai no fim da rota. */
+    printDeliveryReceipt = (deliveryOrder: IDeliveryOrder) =>
+        this.cloudService.pushSpoolData({
+            type: SpoolType.delivery,
+            storeCode: deliveryOrder.storeCode.toString(),
+            deliveryId: deliveryOrder._id?.toString(),
+            reprint: false,
+            createdAt: new Date().toISOString(),
+        }).catch((e) => {
+            // Loja sem impressora para entrega responde "fila não habilitada": não é falha
+            if (!(e instanceof ApiResponse)) ErrorAlerts.sendDefaultAlert(e);
+        });
+
     manageDeliveryOrder = async (req: Request, res: Response, next: NextFunction) => {
         try {
             
@@ -139,6 +153,7 @@ export class OrdersMiddleware {
 
                 deliveryOrder.orderId = order._id;
                 fireAndReport(this.cloudService.addDeliveryOrder(deliveryOrder.storeCode.toString(), deliveryOrder));
+                this.printDeliveryReceipt(deliveryOrder);
 
                 req.result = order;
 

@@ -139,6 +139,15 @@ describe("recibo", () => {
         assert.match(text, /- R\$\s+20,00/);
     });
 
+    it("no delivery mostra a taxa de entrega, que compõe o total", () => {
+        const print = (deliveryTax?: number) => {
+            const order: any = { pedidosId: 1, products: [], client: {}, totalProduct: 12, totalTip: 0, discount: 0, subTotal: 12 + (deliveryTax ?? 0), deliveryTax };
+            return Buffer.from(new SpoolHandler({} as any).genererateReceipt(order), "base64").toString("latin1");
+        };
+        assert.match(print(12), /Tx\. entrega\s+R\$.12,00/);
+        assert.doesNotMatch(print(), /Tx\. entrega/);
+    });
+
     it("mostra o operador, ou Sistema quando o pedido é do cliente", () => {
         const print = (userCreate?: { username: string }) => {
             const order: any = { pedidosId: 1, products: [], client: {}, totalProduct: 0, totalTip: 0, discount: 0, subTotal: 0, userCreate };
