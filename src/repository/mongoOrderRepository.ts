@@ -327,6 +327,8 @@ export default class MongoOrderRepository implements IOrderRepository {
                             'orderId': "$orderId",
                             'storeCode': "$storeCode",
                             'observation': "$observation",
+                            // Sem ele, o modelo preenche o padrão (pending) em todo pedido da lista
+                            'status': "$status",
                         }
                     }
                 }

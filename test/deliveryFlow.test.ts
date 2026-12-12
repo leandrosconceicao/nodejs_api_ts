@@ -157,16 +157,19 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             assert.equal(await DeliveryOrders.countDocuments(), 3);
         });
 
-        it("a lista da equipe vem sem produtos, com totais corretos; o detalhe continua completo", async () => {
+        it("a lista da equipe vem sem produtos, com o status de cada pedido e totais corretos; o detalhe continua completo", async () => {
         const store = id();
         const base = { storeCode: store, status: "pending", paymentMethod: id(), deliveryTax: 5, client: { name: "Ana" },
             products: [{ productId: id(), quantity: 2, unitPrice: 10 }] };
-        const first = (await DeliveryOrders.collection.insertMany([{ ...base, createdAt: new Date() }, { ...base, createdAt: new Date() }])).insertedIds[0];
+        const first = (await DeliveryOrders.collection.insertMany([{ ...base, createdAt: new Date() }, { ...base, createdAt: new Date() }, { ...base, status: "finished", createdAt: new Date() }])).insertedIds[0];
         const groups = await repository().getDeliveryOrders(String(store), {});
         const pending = groups.find((g: any) => g.status === "pending");
         assert.equal(pending.quantity, 2);
         assert.equal(pending.totalValue, 50);
         assert.ok(pending.orders.every((o: any) => o.products.length === 0 && o.subTotal === 25 && o.client.name === "Ana"));
+        // cada pedido traz o próprio status, não o padrão do modelo
+        assert.ok(pending.orders.every((o: any) => o.status === "pending"));
+        assert.deepEqual(groups.find((g: any) => g.status === "finished").orders.map((o: any) => o.status), ["finished"]);
         assert.equal((await repository().getDeliveryOrderById(String(store), String(first))).products.length, 1);
     });
 
