@@ -6,6 +6,7 @@ import UnauthorizedError from "../models/errors/UnauthorizedError";
 import { OrderStatus, OrderType } from "../models/Orders";
 import { Users } from "../models/Users";
 import { ownRecords, sameStore } from "./storeAccess";
+import { customerContactValidation } from "../domain/types/IDeliveryOrder";
 
 /**
  * Sem login, o cliente cria somente pedido de retirada, e o servidor define
@@ -20,8 +21,13 @@ export function restrictCustomerOrder(req: Request, _: Response, next: NextFunct
 
     const { createdBy, accountId, updated_by, pedidosId, ...order } = req.body;
 
+    const contact = customerContactValidation.safeParse(order.client ?? {});
+    if (!contact.success)
+        return next(contact.error);
+
     req.body = {
         ...order,
+        client: { ...order.client, ...contact.data },
         discount: 0,
         status: OrderStatus.pending,
         products: Array.isArray(order.products)

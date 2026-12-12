@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { container } from "tsyringe";
 import { assertDeliveryTransition } from "../src/domain/handlers/orders/deliveryTransitions";
+import { expiredKeys } from "../src/utils/cloud/expiredKeys";
+import { deliveryOrdersValidation } from "../src/domain/types/IDeliveryOrder";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { OrdersMiddleware } from "../src/middlewares/ordersMiddleware";
 import OrdersController from "../src/controllers/orders/ordersController";
@@ -15,6 +17,7 @@ import { PaymentMethods } from "../src/models/PaymentMethods";
 import { Payments } from "../src/models/Payments";
 import { Products } from "../src/models/products/Products";
 import { AddOnes } from "../src/models/products/AddOnes";
+import NotFoundError from "../src/models/errors/NotFound";
 
 const S = OrderStatus;
 const message = (pattern: RegExp) => (e: any) => pattern.test(e?.response?.message ?? "");
@@ -54,6 +57,63 @@ describe("transições de status do delivery", () => {
     });
 });
 
+describe("dados do cliente no pedido de delivery", () => {
+    const product = { productId: "aaaaaaaaaaaaaaaaaaaaaaaa", productName: "Pizza", quantity: 1, unitPrice: 1 };
+    const client = { name: "Ana Souza", phoneNumber: "11999999999", address: "Rua A", city: "SP", district: "Centro", number: "10", state: "SP", zipCode: "01001000" };
+    const parse = (extra: object, order: object = {}) => deliveryOrdersValidation.safeParse({
+        storeCode: "aaaaaaaaaaaaaaaaaaaaaaaa", paymentMethod: "bbbbbbbbbbbbbbbbbbbbbbbb", deliveryDistrictId: "cccccccccccccccccccccccc",
+        products: [product], client: { ...client, ...extra }, ...order,
+    }).success;
+
+    it("observação até 300 caracteres; troco positivo", () => {
+        assert.ok(parse({}, { observation: "x".repeat(300), changeFor: 50 }));
+        for (const bad of [{ observation: "x".repeat(301) }, { changeFor: 0 }, { changeFor: -5 }, { changeFor: "50" }])
+            assert.equal(parse({}, bad), false, JSON.stringify(bad));
+    });
+
+    it("aceita o que o app envia e barra vazio, telefone inválido e texto gigante", () => {
+        assert.ok(parse({}));
+        assert.ok(parse({ number: "S/N", complement: undefined }));
+        for (const bad of [{ name: " " }, { name: "A" }, { phoneNumber: "123" }, { phoneNumber: "11 99999-9999" }, { address: "" },
+            { name: "x".repeat(101) }, { address: "x".repeat(151) }, { complement: "x".repeat(101) }])
+            assert.equal(parse(bad), false, JSON.stringify(bad));
+    });
+});
+
+describe("impressão ao aceitar o delivery", () => {
+    it("pede o comprovante de entrega e segue a rota; loja sem impressora de entrega não trava", async () => {
+        const [store, delivery, order] = [id(), id(), id()];
+        const spools: any[] = [];
+        const middleware = container.resolve(OrdersMiddleware) as any;
+        middleware.orderRepository = { acceptDeliveryOrder: async () => ({ _id: order }) };
+        middleware.cloudService = {
+            addDeliveryOrder: async () => {},
+            pushSpoolData: async (spool: any) => { spools.push(spool); throw new NotFoundError("Fila de impressão não está habilitada"); },
+        };
+        const req: any = { result: { _id: delivery, storeCode: store, status: "accepted", client: {}, products: [] } };
+        let passed = false;
+        await middleware.manageDeliveryOrder(req, {}, () => { passed = true; });
+        await new Promise((r) => setImmediate(r));
+        assert.ok(passed);
+        assert.equal(String(req.result._id), String(order));
+        assert.deepEqual(spools.map((s) => [s.type, s.deliveryId]), [["delivery", String(delivery)]]);
+    });
+});
+
+describe("limpeza dos nós do Firebase", () => {
+    const now = new Date("2026-12-10T12:00:00Z");
+    it("remove só os nós com data mais antiga que o prazo", () => {
+        const nodes = {
+            velho: { createdAt: "2026-11-01T00:00:00Z" },
+            recente: { createdAt: "2026-12-09T00:00:00Z" },
+            semData: {},
+            invalida: { createdAt: "abc" },
+        };
+        assert.deepEqual(expiredKeys(nodes, 7, now), ["velho"]);
+        assert.deepEqual(expiredKeys(null, 7, now), []);
+    });
+});
+
 const url = process.env.MONGO_TEST_URL;
 const id = () => new mongoose.Types.ObjectId();
 const models = [Orders, Payments, DeliveryOrders];
@@ -86,7 +146,7 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             products: [{ productId: product, productName: "Pizza", quantity: 1, unitPrice: 0.01 }], ...extra,
         }) as any;
 
-        const open = (customerService: boolean) => {
+        const open = (customerService: boolean, cash = false) => {
             const fake = {
                 services: { delivery: true, customer_service: customerService },
                 deliveryDistricts: [{ _id: district, description: "Centro", value: 7 }],
@@ -95,7 +155,8 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             mock.method(Establishments, "findById", async () => ({ tipValue: 0 }));
             mock.method(Products, "find", async () => [{ _id: product, storeCode: store, preco: 40, addOnes: [] }]);
             mock.method(AddOnes, "find", async () => []);
-            mock.method(PaymentMethods, "exists", async () => ({ _id: method }));
+            // a consulta de dinheiro (isCash) só acerta quando a forma é de dinheiro
+            mock.method(PaymentMethods, "exists", async (filter: any) => filter.isCash && !cash ? null : { _id: method });
         };
 
         it("loja fechada não recebe pedido", async () => {
@@ -104,7 +165,36 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             assert.equal(await DeliveryOrders.countDocuments(), 0);
         });
 
-        it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {
+        it("envio duplicado do mesmo telefone é barrado; outro telefone ou pedido antigo passa", async () => {
+            open(true);
+            await repository().requestDeliveryOrder(request());
+            await assert.rejects(repository().requestDeliveryOrder(request()), message(/Já recebemos um pedido/));
+            const other = request();
+            other.client.phoneNumber = "11888888888";
+            await repository().requestDeliveryOrder(other);
+            // createdAt é imutável no modelo: o atraso é gravado direto na coleção
+            await DeliveryOrders.collection.updateMany({}, { $set: { createdAt: new Date(Date.now() - 3 * 60_000) } });
+            await repository().requestDeliveryOrder(request());
+            assert.equal(await DeliveryOrders.countDocuments(), 3);
+        });
+
+        it("a lista da equipe vem sem produtos, com o status de cada pedido e totais corretos; o detalhe continua completo", async () => {
+        const store = id();
+        const base = { storeCode: store, status: "pending", paymentMethod: id(), deliveryTax: 5, client: { name: "Ana" },
+            products: [{ productId: id(), quantity: 2, unitPrice: 10 }] };
+        const first = (await DeliveryOrders.collection.insertMany([{ ...base, createdAt: new Date() }, { ...base, createdAt: new Date() }, { ...base, status: "finished", createdAt: new Date() }])).insertedIds[0];
+        const groups = await repository().getDeliveryOrders(String(store), {});
+        const pending = groups.find((g: any) => g.status === "pending");
+        assert.equal(pending.quantity, 2);
+        assert.equal(pending.totalValue, 50);
+        assert.ok(pending.orders.every((o: any) => o.products.length === 0 && o.subTotal === 25 && o.client.name === "Ana"));
+        // cada pedido traz o próprio status, não o padrão do modelo
+        assert.ok(pending.orders.every((o: any) => o.status === "pending"));
+        assert.deepEqual(groups.find((g: any) => g.status === "finished").orders.map((o: any) => o.status), ["finished"]);
+        assert.equal((await repository().getDeliveryOrderById(String(store), String(first))).products.length, 1);
+    });
+
+    it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {
             open(true);
             const created = await repository().requestDeliveryOrder(request());
             const saved = (await DeliveryOrders.findById(created._id).lean())!;
@@ -243,13 +333,22 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             const [delivery, store] = [id(), id()];
             await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status, paymentMethod: id(), products: [], ...extra });
             const change = (to: any) => repository().updateDeliveryOrder(String(store), String(delivery), { status: to });
-            return { delivery, change, status: async () => (await DeliveryOrders.findById(delivery))!.status };
+            return { delivery, store, change, status: async () => (await DeliveryOrders.findById(delivery))!.status };
         };
 
         it("recusado é definitivo", async () => {
             const { change, status } = await create("denied");
             await assert.rejects(change("accepted"), message(/não permite alterações/));
             assert.equal(await status(), "denied");
+        });
+
+        it("o motivo da recusa fica gravado e só vale ao recusar", async () => {
+            const { delivery, change, store } = await create("pending");
+            await assert.rejects(repository().updateDeliveryOrder(String(store), String(delivery), { status: "accepted", denialReason: "Sem entregador" }), message(/só pode ser informado ao recusar/));
+            const denied = await repository().updateDeliveryOrder(String(store), String(delivery), { status: "denied", denialReason: "Sem entregador" });
+            assert.equal(denied.denialReason, "Sem entregador");
+            assert.equal((await DeliveryOrders.findById(delivery))!.status, "denied");
+            void change;
         });
 
         it("não volta uma etapa", async () => {

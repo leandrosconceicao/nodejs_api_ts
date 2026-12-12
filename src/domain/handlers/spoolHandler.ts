@@ -133,6 +133,14 @@ export default class SpoolHandler implements ISpoolHandler {
             encoder.text(`TOTAL: ${this.formatNumber(order.subTotal ?? 0)}`);
             
             encoder.newline().line("----------------------------");
+
+            if (order.changeFor) {
+                encoder.text(`LEVAR TROCO PARA: ${this.formatNumber(order.changeFor)}`).newline();
+            }
+
+            if (order.observation) {
+                encoder.text(`OBS: ${this.removerAcentos(order.observation)}`).newline().line("----------------------------");
+            }
         
             // ═══════════════════════════════════════════════════════════
             // INSTRUÇÕES DO ENTREGADOR
@@ -440,7 +448,7 @@ export default class SpoolHandler implements ISpoolHandler {
         }
     }
 
-    private receiptDetail(encoder: EscPosEncoder, subtotal: number, txService: number, discount: number, total: number) {
+    private receiptDetail(encoder: EscPosEncoder, subtotal: number, txService: number, discount: number, total: number, deliveryTax = 0) {
         encoder.table(
             [
                 { width: 24, align: "left" },
@@ -459,8 +467,19 @@ export default class SpoolHandler implements ISpoolHandler {
             [
                 ["Tx. servico", this.formatNumber(txService)]
             ]
-        )
-        .table(
+        );
+        // No delivery o total inclui a entrega: sem esta linha as parcelas não fecham com o total
+        if (deliveryTax > 0)
+            encoder.table(
+                [
+                    { width: 24, align: "left" },
+                    { width: 8, align: "right" }
+                ],
+                [
+                    ["Tx. entrega", this.formatNumber(deliveryTax)]
+                ]
+            );
+        encoder.table(
             [
                 { width: 24, align: "left" },
                 { width: 8, align: "right" }
@@ -548,7 +567,7 @@ export default class SpoolHandler implements ISpoolHandler {
             .line("----------------------------")
 
 
-            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, (order.totalProduct ?? 0.0) * (order.discount ?? 0.0), order.subTotal ?? 0.0)
+            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, (order.totalProduct ?? 0.0) * (order.discount ?? 0.0), order.subTotal ?? 0.0, order.deliveryTax ?? 0.0)
 
             encoder.line("----------------------------")
 

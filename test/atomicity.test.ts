@@ -136,6 +136,22 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(await withdraw(cash._id, 10), 200);
     });
 
+    it("o saldo é somado em centavos: 0,70 + 0,10 permite sacar 0,80", async () => {
+        const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 0.7 });
+        assert.equal(await withdraw(cash._id, 0.1, "supply"), 200);
+        assert.equal(await withdraw(cash._id, 0.81), 400);
+        assert.equal(await withdraw(cash._id, 0.8), 200);
+    });
+
+    it("a recusa da sangria informa o saldo em reais", async () => {
+        const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 1234.5 });
+        let message = "";
+        const res: any = { status: () => res, json: () => {} };
+        await controller.onUpdateData({ params: { id: String(cash._id) }, body: { value: 2000, description: "teste", type: "withdraw" } } as any,
+            res, (e: any) => { message = e?.response?.message ?? ""; });
+        assert.match(message.replace(/\u00a0/g, " "), /\(R\$ 1\.234,50\)/);
+    });
+
     it("sangrias simultâneas não ultrapassam o saldo", async () => {
         const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 100 });
         const statuses = await Promise.all([1, 2, 3, 4].map(() => withdraw(cash._id, 60)));

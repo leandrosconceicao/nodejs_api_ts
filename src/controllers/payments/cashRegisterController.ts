@@ -12,6 +12,7 @@ import PaymentController from "./paymentController";
 import { CASH_REGISTER_COMPARE_VALIDATION, CashRegisterCompare } from "../../models/CashRegisterCompare";
 import { IPrinterSpool, SpoolType } from "../../domain/types/IPrinterSpool";
 import { inTransaction } from "../../utils/transaction";
+import { formatMoney, toCents } from "../../utils/formatMoney";
 var ObjectId = mongoose.Types.ObjectId;
 
 class CashRegisterController implements BaseController {
@@ -162,8 +163,8 @@ class CashRegisterController implements BaseController {
 
                 if (data.type === "withdraw") {
                     const balance = await getCashBalance(locked, session);
-                    if (data.value > balance) {
-                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${balance.toFixed(2)})`);
+                    if (toCents(data.value) > balance) {
+                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${formatMoney(balance)})`);
                     }
                 }
 
@@ -185,7 +186,7 @@ async function getCashBalance(cash: { _id: any, openValue?: number | null }, ses
     const movements = await CashRegisterMovements.find({ cashRegisterId: cash._id }, null, { session });
     const supplies = movements.filter((m) => m.type === "supply").reduce((sum, m) => sum + m.value, 0);
     const withdraws = movements.filter((m) => m.type === "withdraw").reduce((sum, m) => sum + m.value, 0);
-    return (cash.openValue ?? 0) + cashReceived + supplies - withdraws;
+    return toCents((cash.openValue ?? 0) + cashReceived + supplies - withdraws);
 }
 
 async function findCashRegister(id: string) {
