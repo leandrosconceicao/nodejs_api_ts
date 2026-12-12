@@ -6,10 +6,15 @@ import { idValidation } from "../../utils/defaultValidations"
 import { IEstablishments } from "../../models/Establishments"
 import { DeliveryOrderDto } from "../../domain/dtos/orders/delivery_orders_dto"
 
-// Pedido feito sem login: limites para barrar texto vazio ou gigante (o bairro é definido pela loja)
-const deliveryClientValidation = clientsBasicInfoValidation.extend({
+// Contato do cliente em pedido feito sem login (delivery e retirada)
+export const customerContactValidation = z.object({
     name: z.string().trim().min(2).max(100),
     phoneNumber: z.string().regex(/^\d{10,13}$/, "Telefone inválido"),
+});
+
+// Pedido feito sem login: limites para barrar texto vazio ou gigante (o bairro é definido pela loja)
+const deliveryClientValidation = clientsBasicInfoValidation.extend({
+    ...customerContactValidation.shape,
     address: z.string().trim().min(2).max(150),
     number: z.string().max(20),
     complement: z.string().max(100).optional(),
