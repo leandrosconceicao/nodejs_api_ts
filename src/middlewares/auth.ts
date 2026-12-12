@@ -11,11 +11,14 @@ import TokenGenerator from "../utils/tokenGenerator";
 const claimsValidation = z.object({
     id: idValidation,
     tv: z.number().int(),
+    exp: z.number(),
+    iat: z.number(),
+    auth_time: z.number().optional(),
 });
 
 const invalidSession = () => new UnauthorizedError("Sessão inválida");
 
-const validateSession = async (req: Request, next: NextFunction, allows: (user: IUsers) => boolean) => {
+const validateSession = async (req: Request, res: Response, next: NextFunction, allows: (user: IUsers) => boolean) => {
     try {
         const claims = claimsValidation.safeParse(TokenGenerator.verify(req.headers.authorization ?? ""));
 
@@ -35,6 +38,13 @@ const validateSession = async (req: Request, next: NextFunction, allows: (user: 
 
         req.autenticatedUser = user;
 
+        // Renovação deslizante: o app guarda o token que vier neste cabeçalho
+        const renewed = TokenGenerator.renewed(user, claims.data);
+        if (renewed) {
+            res.set("Authorization", renewed);
+            res.set("Access-Control-Expose-Headers", "Authorization");
+        }
+
         next();
     } catch (e) {
         next(e);
@@ -45,13 +55,13 @@ const validateSession = async (req: Request, next: NextFunction, allows: (user: 
  * Valida o token e carrega o usuário atual do banco em req.autenticatedUser.
  * Quem está com senha temporária é recusado até trocá-la.
  */
-export function authenticate(req: Request, _: Response, next: NextFunction) {
-    return validateSession(req, next, (user) => !user.changePassword);
+export function authenticate(req: Request, res: Response, next: NextFunction) {
+    return validateSession(req, res, next, (user) => !user.changePassword);
 }
 
 /** Como authenticate, mas libera a pessoa com senha temporária no próprio cadastro (`:id`), para a troca. */
-export function authenticateOwnPasswordChange(req: Request, _: Response, next: NextFunction) {
-    return validateSession(req, next, (user) => !user.changePassword || req.params.id === String(user.id));
+export function authenticateOwnPasswordChange(req: Request, res: Response, next: NextFunction) {
+    return validateSession(req, res, next, (user) => !user.changePassword || req.params.id === String(user.id));
 }
 
 /** Para rotas usadas também sem login: sem o cabeçalho, segue como cliente anônimo. */
