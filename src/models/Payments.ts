@@ -121,10 +121,12 @@ paymentSchema.virtual("methodData", {
     justOne: true
 });
 
-// Listagens por loja e período; recebimentos de uma conta e de um caixa
+// Listagens por loja e período; recebimentos de uma conta e de um caixa; estorno e relatório pelo pedido
 paymentSchema.index({ storeCode: 1, createdAt: -1 });
 paymentSchema.index({ accountId: 1 });
 paymentSchema.index({ cashRegisterId: 1 });
+// Mesma direção do índice que já existe em produção (orderId_-1), para não criar outro
+paymentSchema.index({ orderId: -1 });
 
 paymentSchema.virtual("userCreateDetail", {
     ref: "users",
