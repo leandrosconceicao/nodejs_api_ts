@@ -59,6 +59,22 @@ export default class AccountsController {
 
     }
 
+    /**
+     * Página da lista com o que falta pagar nas contas abertas (decisão de 12/12/2026: só nas abertas,
+     * somado na consulta; guardar na conta arriscaria divergir do extrato).
+     */
+    withOpenTotals = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const accounts = (req.result as Array<{ toJSON: () => any }>).map((account) => account.toJSON());
+            const open = accounts.filter((a) => a.status === AccountStatus.open).map((a) => String(a._id));
+            const totals = open.length ? await this.accountRepository.totalsOf(open) : new Map();
+
+            return ApiResponse.success(accounts.map((a) => ({ ...a, ...totals.get(String(a._id)) }))).send(res);
+        } catch (e) {
+            next(e);
+        }
+    }
+
     findOne = async (req: Request, res: Response, next: NextFunction) => {
         try {
             const id = idValidation.parse(req.params.id);

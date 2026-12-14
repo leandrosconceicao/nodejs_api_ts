@@ -194,6 +194,30 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
         assert.equal((await repository().getDeliveryOrderById(String(store), String(first))).products.length, 1);
     });
 
+    it("lista e detalhe trazem o número do pedido real, o troco e a última atualização", async () => {
+        const store = id();
+        const order = id();
+        await Orders.collection.insertOne({ _id: order, storeCode: store, pedidosId: 42, products: [], status: "pending" });
+        const base = { storeCode: store, paymentMethod: id(), deliveryTax: 5, client: { name: "Ana" }, products: [], createdAt: new Date(), updatedAt: new Date() };
+        const accepted = (await DeliveryOrders.collection.insertOne({ ...base, status: "accepted", orderId: order, changeFor: 50 })).insertedId;
+        await DeliveryOrders.collection.insertOne({ ...base, status: "pending" });
+
+        const groups = await repository().getDeliveryOrders(String(store), {});
+        const [inList] = groups.find((g: any) => g.status === "accepted").orders;
+        assert.equal(inList.pedidosId, 42);
+        assert.equal(inList.changeFor, 50);
+        assert.ok(inList.updatedAt instanceof Date);
+        // pendente ainda não tem pedido real
+        assert.equal(groups.find((g: any) => g.status === "pending").orders[0].pedidosId, undefined);
+
+        const ctrl = container.resolve(OrdersController);
+        let body: any;
+        const res: any = { status: () => res, json: (value: unknown) => { body = value; } };
+        const req: any = { params: { storeCode: String(store), id: String(accepted) }, query: {}, autenticatedUser: { storeCode: String(store), group_user: "1" } };
+        await ctrl.findDeliveryOrderById(req, res, (e: unknown) => { throw e; });
+        assert.equal(body.dados.pedidosId, 42);
+    });
+
     it("o bairro do cadastro é gravado e substitui o texto digitado", async () => {
             open(true);
             const created = await repository().requestDeliveryOrder(request());

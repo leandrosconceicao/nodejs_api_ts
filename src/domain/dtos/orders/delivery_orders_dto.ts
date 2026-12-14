@@ -12,6 +12,10 @@ export class DeliveryOrderDto {
     orderId?: string | MongoId;
     storeCode: string | MongoId;
     createdAt?: Date;
+    /** Última mudança (status): o app mostra o tempo em cada etapa e "atualizado às". */
+    updatedAt?: Date;
+    /** Número do pedido real, criado no aceite. */
+    pedidosId?: number;
     client: ClientDto;
     status: OrderStatus;
     paymentMethod: string;
@@ -33,6 +37,7 @@ export class DeliveryOrderDto {
         this.orderId = order.orderId;
         this.storeCode = order.storeCode;
         this.createdAt = order.createdAt;
+        this.updatedAt = order.updatedAt;
         this.client = new ClientDto(order.client);
         this.status = order.status;
         this.paymentMethod = order.paymentMethod;

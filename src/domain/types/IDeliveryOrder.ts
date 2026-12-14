@@ -73,6 +73,7 @@ export interface ISearchDeliveryOrder {
 }
 
 export interface IDeliveryOrder {
+    updatedAt?: Date;
     _id?: string | MongoId,
     deliveryDistrictId: string | MongoId,
     deliveryTax?: number,

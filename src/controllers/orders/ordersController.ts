@@ -33,6 +33,21 @@ const popuUser = "userCreate";
 const popuEstablish = "-establishments";
 const popuPass = "-pass";
 
+/**
+ * Quantidade, vendido e ticket médio (sem cancelados) e cancelados: a mesma conta do resumo do app.
+ * O total de cada pedido é o `subTotal` virtual (produtos, adicionais, taxa de serviço, desconto e entrega).
+ */
+export function summarizeOrders(orders: Array<{ status?: string, subTotal?: number }>) {
+    const valid = orders.filter((o) => o.status !== OrderStatus.cancelled);
+    const sold = parseFloat(valid.reduce((a, o) => a + (o.subTotal ?? 0.0), 0.0).toFixed(2));
+    return {
+        count: orders.length,
+        sold,
+        average: valid.length ? parseFloat((sold / valid.length).toFixed(2)) : null,
+        cancelled: orders.length - valid.length,
+    };
+}
+
 @autoInjectable()
 export default class OrdersController {
 
@@ -76,6 +91,8 @@ export default class OrdersController {
                 type: z.nativeEnum(OrderType).or(z.array(z.nativeEnum(OrderType))).optional(),
                 accountId: idValidation.optional(),
                 createdBy: idValidation.optional(),
+                // Busca pelo número do pedido no histórico ("o cliente do pedido 123 voltou")
+                pedidosId: z.coerce.number().int().positive().optional(),
             }).transform((val) => {
                 query.storeCode = new ObjectId(val.storeCode);
 
@@ -97,6 +114,10 @@ export default class OrdersController {
 
                 if (val.createdBy) {
                     query.createdBy = new ObjectId(val.createdBy);
+                }
+
+                if (val.pedidosId) {
+                    query.pedidosId = val.pedidosId;
                 }
 
                 if (val.status) {
@@ -123,6 +144,18 @@ export default class OrdersController {
             
             req.result = this.orderRepository.findAll(query);
             next();
+        } catch (e) {
+            next(e);
+        }
+    }
+
+    /** Resumo do período com os filtros da lista (`findAll`), sem paginação e sem devolver os pedidos. */
+    summary = async (req: Request, res: Response, next: NextFunction) => {
+        try {
+            const filter = req.result.getFilter();
+            const orders = await this.orderRepository.forSummary(filter);
+
+            return ApiResponse.success(summarizeOrders(orders)).send(res);
         } catch (e) {
             next(e);
         }
@@ -359,7 +392,12 @@ export default class OrdersController {
 
             const orderRequest = await this.orderRepository.getDeliveryOrderById(storeCode, id);
 
-            ApiResponse.success(new DeliveryOrderDto(orderRequest)).send(res);
+            const dto = new DeliveryOrderDto(orderRequest);
+            // "Pedido nº 123" no acompanhamento e na tela da equipe, depois do aceite
+            if (orderRequest.orderId)
+                dto.pedidosId = await this.orderRepository.orderNumberOf(String(orderRequest.orderId));
+
+            ApiResponse.success(dto).send(res);
 
         } catch (e) {
             next(e);

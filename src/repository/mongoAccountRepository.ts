@@ -1,6 +1,6 @@
 import { injectable, registry, delay, inject } from "tsyringe";
 import IAccountRepository from "../domain/interfaces/IAccountRepository";
-import { Accounts, IAccount, IAccountSearch, IReceiptOrders, IReceiptPayments, Receipt } from "../models/Accounts";
+import { AccountTotals, Accounts, IAccount, IAccountSearch, IReceiptOrders, IReceiptPayments, Receipt } from "../models/Accounts";
 import { ObjectId } from "../controllers/orders/ordersController";
 import { Orders } from "../models/Orders";
 import { Payments } from "../models/Payments";
@@ -9,6 +9,7 @@ import BadRequestError from "../models/errors/BadRequest";
 
 
 const populateCreated = "created_by";
+const round = (value: number) => parseFloat(value.toFixed(2));
 const populateEstablish = ["-establishments", "-pass"];
 
 @injectable()
@@ -70,6 +71,26 @@ export default class MongoAccountRepository implements IAccountRepository {
         return account!;
     }
 
+    async totalsOf(accountIds: string[]): Promise<Map<string, AccountTotals>> {
+        const ids = accountIds.map((id) => new ObjectId(id));
+        const [orders, payments] = await Promise.all([
+            // Só o necessário para o subTotal (virtual): a lista não devolve os produtos
+            Orders.find({ accountId: { $in: ids }, status: { $ne: "cancelled" } }, { accountId: 1, products: 1, discount: 1, deliveryTax: 1 }),
+            Payments.aggregate<{ _id: unknown, total: number }>([
+                { $match: { accountId: { $in: ids } } },
+                { $group: { _id: "$accountId", total: { $sum: "$total" } } },
+            ]),
+        ]);
+
+        const totals = new Map<string, AccountTotals>();
+        for (const id of accountIds) {
+            const totalOrder = round(orders.filter((o) => String(o.accountId) === id).reduce((a, o) => a + (o.subTotal ?? 0.0), 0.0));
+            const totalPayment = round(payments.find((p) => String(p._id) === id)?.total ?? 0.0);
+            totals.set(id, { totalOrder, totalPayment, subTotal: round(totalOrder - totalPayment) });
+        }
+        return totals;
+    }
+
     async findOne(accountId: string): Promise<Receipt> {
 
         const account = await Accounts.findById(accountId);
@@ -98,6 +119,9 @@ export default class MongoAccountRepository implements IAccountRepository {
             client: account.client,
             orders: ords.map((e) => <IReceiptOrders>{
                 _id: e._id,
+                // O app mostra "Pedido Nº 123 · 14:32" no extrato
+                pedidosId: e.pedidosId,
+                createdAt: e.createdAt,
                 discount: e.discount,
                 totalProduct: e.totalProduct,
                 subTotal: e.subTotal,
