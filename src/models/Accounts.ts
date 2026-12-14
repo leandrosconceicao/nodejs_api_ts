@@ -36,6 +36,8 @@ interface IReceipt {
 }
 interface IReceiptOrders {
     _id: string | mongoose.Types.ObjectId,
+    pedidosId?: number,
+    createdAt?: Date,
     products: Array<IReceiptOrdersProducts>
     totalTip?: number,
     discount?: number,
@@ -143,3 +145,11 @@ const Accounts = mongoose.model<IAccount>("accounts", accountSchema)
 
 
 export {accountStatus, Accounts, accountValidation, Receipt, IAccount, IReceiptOrders, IReceiptPayments, AccountStatus, IAccountSearch, IReceiptOrdersProducts};
+
+/** Totais de uma conta para a lista: o mesmo cálculo do extrato, sem os produtos. */
+export interface AccountTotals {
+    totalOrder: number;
+    totalPayment: number;
+    /** Falta pagar. */
+    subTotal: number;
+}

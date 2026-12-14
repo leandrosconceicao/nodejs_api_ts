@@ -1,4 +1,4 @@
-import { IAccount, IAccountSearch, Receipt } from "../../models/Accounts";
+import { AccountTotals, IAccount, IAccountSearch, Receipt } from "../../models/Accounts";
 
 export default interface IAccountRepository {
 
@@ -10,4 +10,7 @@ export default interface IAccountRepository {
     addNew(newAccount: Partial<IAccount>) : Promise<IAccount>;
 
     isClosed(id: string) : Promise<boolean>;
+
+    /** Total dos pedidos (sem cancelados) e dos pagamentos de cada conta, pela mesma conta do extrato. */
+    totalsOf(accountIds: string[]) : Promise<Map<string, AccountTotals>>;
 }

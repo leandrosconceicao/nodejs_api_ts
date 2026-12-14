@@ -260,6 +260,15 @@ export default class MongoOrderRepository implements IOrderRepository {
         return data;
     }
 
+    forSummary(filter: object): Promise<Array<IOrder>> {
+        // Só o necessário para o subTotal (virtual) e o status
+        return Orders.find(filter, { status: 1, products: 1, discount: 1, deliveryTax: 1 });
+    }
+
+    async orderNumberOf(orderId: string): Promise<number | undefined> {
+        return (await Orders.findById(orderId, { pedidosId: 1 }))?.pedidosId;
+    }
+
     getDeliveryOrders = async (storeCode: string, query: Partial<ISearchDeliveryOrder>): Promise<IDeliveryOrderAggregated[]> => {
         const search = <{
             storeCode?: object,
@@ -308,6 +317,16 @@ export default class MongoOrderRepository implements IOrderRepository {
             {
                 $match: search
             },
+            // Número do pedido real (criado no aceite); pendentes ainda não têm
+            {
+                $lookup: {
+                    from: Orders.collection.name,
+                    localField: 'orderId',
+                    foreignField: '_id',
+                    pipeline: [{ $project: { pedidosId: 1 } }],
+                    as: 'realOrder'
+                }
+            },
             {
                 $group: {
                     '_id': '$status',
@@ -329,6 +348,8 @@ export default class MongoOrderRepository implements IOrderRepository {
                             'observation': "$observation",
                             // Sem ele, o modelo preenche o padrão (pending) em todo pedido da lista
                             'status': "$status",
+                            'changeFor': "$changeFor",
+                            'pedidosId': { '$first': '$realOrder.pedidosId' },
                         }
                     }
                 }
@@ -360,6 +381,9 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         const deliveryOrders = await DeliveryOrders.aggregate<IDeliveryOrderAggregated>(aggregation);
 
+        // O documento do modelo descarta o que não é do schema (o número vem do pedido real)
+        const numbers = new Map(deliveryOrders.flatMap((group) => group.orders.map((order: any) => [String(order._id), order.pedidosId as number | undefined])));
+
         const data = deliveryOrders.map(group => ({
             ...group,
             orders: group.orders.map((order) => new DeliveryOrders(order))
@@ -376,7 +400,8 @@ export default class MongoOrderRepository implements IOrderRepository {
                 statusFilter.quantity = e.quantity;
                 statusFilter.totalDeliveryTax = e.totalDeliveryTax;
                 statusFilter.totalValue = e.totalValue;
-                statusFilter.orders = DeliveryOrderDto.toSummaryList(e.orders);
+                statusFilter.orders = DeliveryOrderDto.toSummaryList(e.orders)
+                    .map((dto) => Object.assign(dto, { pedidosId: numbers.get(String(dto._id)) }));
             }
         })
 
@@ -502,8 +527,10 @@ export default class MongoOrderRepository implements IOrderRepository {
     }
 
     findAll(query: Partial<IOrderSearchQuery>): Promise<Array<IOrder>> {
-
+        // Vendedor e forma de pagamento na linha do histórico: só o nome de cada um
         return Orders.find(query)
+            .populate(popuUser, "username")
+            .populate("paymentMethodDetail", "description")
     }
 
     async findOne(id: string): Promise<IOrder> {

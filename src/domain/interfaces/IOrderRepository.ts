@@ -27,6 +27,10 @@ export default interface IOrderRepository {
 
     requestDeliveryOrder(order: IDeliveryOrder) : Promise<IDeliveryOrder>;
 
+    /** Pedidos do filtro só com o que o resumo usa. */
+    forSummary(filter: object): Promise<Array<IOrder>>;
+    /** Número (`pedidosId`) do pedido real; o do delivery só existe depois do aceite. */
+    orderNumberOf(orderId: string): Promise<number | undefined>;
     getDeliveryOrderById(storeCode: string, id: string) : Promise<IDeliveryOrder>;
 
     getDeliveryOrders(storeCode: string, query: Partial<ISearchDeliveryOrder>) : Promise<IDeliveryOrderAggregated[]>;

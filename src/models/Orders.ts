@@ -225,7 +225,8 @@ interface IOrderSearchQuery {
   accepted?: boolean,
   storeCode: any,
   products?: any,
-  _id?: any
+  _id?: any,
+  pedidosId?: number
 }
 
 interface IOrderProduct {
