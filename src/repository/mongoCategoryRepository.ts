@@ -74,7 +74,8 @@ export default class MongoCategoryRepository implements ICategoryRepository {
                     image: category.image,
                     _id: category._id,
                 },
-                products.thumbnail = products.images.find((e: any) => e.thumbnail)?.link || ""
+                // Sem capa marcada, vale a primeira imagem. Produto antigo pode não ter o campo
+                products.thumbnail = (products.images?.find((e: any) => e.thumbnail) ?? products.images?.[0])?.link || ""
             })
         })
 
