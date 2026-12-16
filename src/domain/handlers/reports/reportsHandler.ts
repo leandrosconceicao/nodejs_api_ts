@@ -39,6 +39,8 @@ export default class ReportHandler {
                     '$match': {
                       'createdAt': filters.createDate
                     }
+                  }, {
+                    '$sort': { 'createdAt': -1 }
                   }
                 ]
               }
@@ -54,6 +56,7 @@ export default class ReportHandler {
                 'total': 1, 
                 'payments.total': 1, 
                 'payments.orderId': 1, 
+                'payments.createdAt': 1, 
                 'payments._id': 1
               }
             }

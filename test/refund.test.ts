@@ -9,6 +9,8 @@ import { refundPayments } from "../src/domain/handlers/payments/refundPayments";
 import { inTransaction } from "../src/utils/transaction";
 import { Orders } from "../src/models/Orders";
 import { Payments } from "../src/models/Payments";
+import { PaymentMethods } from "../src/models/PaymentMethods";
+import ReportHandler from "../src/domain/handlers/reports/reportsHandler";
 
 /**
  * Usa um MongoDB real, pois o que se testa são as transações.
@@ -54,6 +56,23 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
         assert.equal(String(reverse.cashRegisterId), String(cash));
         assert.equal(String(reverse.userUpdated), String(user));
         assert.ok(reverse.createdAt > kept.createdAt);
+    });
+
+    it("relatório por forma de pagamento: cada recebimento com data, do mais recente para o mais antigo", async () => {
+        const storeCode = id(), method = id();
+        await PaymentMethods.collection.insertOne({ _id: method, storeCode, description: "Pix" } as any);
+        await Payments.create([
+            payment(10, { storeCode, method, createdAt: new Date("2026-03-10T10:00:00Z") }),
+            payment(20, { storeCode, method, createdAt: new Date("2026-03-11T10:00:00Z") }),
+            payment(99, { storeCode, method, createdAt: new Date("2026-04-01T10:00:00Z") }),
+        ]);
+        const [report] = await new ReportHandler().getPaymentsByMethods({
+            storeCode: String(storeCode), from: "2026-03-01T00:00:00-03:00", to: "2026-03-31T23:59:59-03:00",
+        });
+        assert.equal(report.total, 30);
+        assert.deepEqual(report.payments.map((p) => [p.total, p.createdAt!.toISOString()]), [
+            [20, "2026-03-11T10:00:00.000Z"], [10, "2026-03-10T10:00:00.000Z"],
+        ]);
     });
 
     it("estornos simultâneos não duplicam o lançamento", async () => {
