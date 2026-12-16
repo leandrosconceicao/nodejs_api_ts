@@ -230,6 +230,12 @@ describe("isolamento entre estabelecimentos", () => {
         assert.equal(await call("PUT", path, "superUser", { name: "x" }), 404);
         assert.equal(String(filters[0].storeCode), STORE_A);
         assert.equal(filters[1].storeCode, undefined);
+
+        assert.equal(await call("PUT", path, "operator", { name: "x", storeCode: STORE_B }), 404);
+        assert.equal(await call("PUT", path, "superUser", { name: "x", storeCode: STORE_B }), 404);
+        assert.equal(String(filters[2].storeCode), STORE_A);
+        assert.equal(String(filters[3].storeCode), STORE_B);
+        assert.ok(filters.every((filter) => filter.deleted === false), "impressora removida não é alterada");
     });
 
     it("listagens sem storeCode ficam restritas à própria loja", async () => {

@@ -104,7 +104,10 @@ export default class PrintersController {
             })
             .parse(req.body)
 
-            await this.repository.update(address, data, scopedStore(req.autenticatedUser!));
+            // O superusuário informa a loja: a mesma impressora pode estar em mais de uma
+            const { storeCode } = z.object({ storeCode: idValidation.optional() }).parse(req.body);
+
+            await this.repository.update(address, data, scopedStore(req.autenticatedUser!, storeCode));
 
             return ApiResponse.success().send(res);
         } catch (e) {
