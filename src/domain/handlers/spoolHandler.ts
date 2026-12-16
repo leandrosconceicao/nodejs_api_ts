@@ -11,6 +11,8 @@ import { IReceiptOrdersProducts } from "../../models/Accounts";
 import { DeliveryOrders } from "../../models/orders/delivery_orders";
 import mongoose from "mongoose";
 
+import { toCents } from "../../utils/formatMoney";
+
 var ObjectId = mongoose.Types.ObjectId;
 
 const popuAccId = "accountDetail";
@@ -259,14 +261,25 @@ export default class SpoolHandler implements ISpoolHandler {
 
         if (cash.status === "closed" && cash.cashRegisterCompare.length) {
             encoder.newline();
-            encoder.line("Confronto de caixa");
+            encoder.line("Conferencia do caixa");
             encoder.newline();
 
             const compare = cash.cashRegisterCompare[0];
             
             compare.valuesByMethod.forEach((method) => {
-                const methodDetail = method.methodData;
-                encoder.line(`${this.removerAcentos(methodDetail.description)}: ${this.formatNumber(method.total)}`)
+                const description = this.removerAcentos(method.methodData?.description ?? "");
+
+                // Caixa fechado por app anterior: sem o esperado, não há o que comparar
+                if (method.expected == null) {
+                    encoder.line(`${description}: ${this.formatNumber(method.total)}`);
+                    return;
+                }
+
+                const difference = toCents(method.total - method.expected);
+                encoder.line(method.methodData?.isCash ? "Dinheiro na gaveta" : description);
+                encoder.line(`  Esperado: ${this.formatNumber(method.expected)}`);
+                encoder.line(`  Informado: ${this.formatNumber(method.total)}`);
+                encoder.line(difference === 0 ? "  Confere" : `  ${difference < 0 ? "Faltam" : "Sobram"}: ${this.formatNumber(Math.abs(difference))}`);
             });
 
         }

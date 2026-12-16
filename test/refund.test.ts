@@ -7,6 +7,7 @@ import { container } from "tsyringe";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { refundPayments } from "../src/domain/handlers/payments/refundPayments";
 import { inTransaction } from "../src/utils/transaction";
+import { CashRegister } from "../src/models/CashRegister";
 import { Orders } from "../src/models/Orders";
 import { Payments } from "../src/models/Payments";
 import { PaymentMethods } from "../src/models/PaymentMethods";
@@ -21,7 +22,7 @@ const id = () => new mongoose.Types.ObjectId();
 
 describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
     const user = id();
-    let order: any, cash: any;
+    let order: any, cash: any, openCash: any;
 
     const payment = (total: number, extra: object = {}) => ({ storeCode: id(), cashRegisterId: cash, method: id(), orderId: order, total, ...extra });
     const all = () => Payments.find({ orderId: order }).sort({ total: -1 }).lean() as Promise<any[]>;
@@ -30,7 +31,7 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
 
     before(async () => {
         await mongoose.connect(url!, { dbName: "refund_test" });
-        await Promise.all([Payments.init(), Orders.init()]);
+        await Promise.all([Payments.init(), Orders.init(), CashRegister.init()]);
     });
 
     after(async () => {
@@ -40,9 +41,11 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
 
     beforeEach(async () => {
         mock.restoreAll();
-        await Promise.all([Payments.deleteMany({}), Orders.deleteMany({})]);
+        await Promise.all([Payments.deleteMany({}), Orders.deleteMany({}), CashRegister.deleteMany({})]);
         order = id();
+        // O pagamento entrou num caixa; quem estorna tem outro, aberto
         cash = id();
+        openCash = (await CashRegister.create({ storeCode: id(), created_by: user }))._id;
     });
 
     it("mantém o original e cria o lançamento negativo", async () => {
@@ -53,7 +56,8 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
         assert.equal(kept.refunded, true);
         assert.equal(reverse.total, -50);
         assert.equal(reverse.refunded, true);
-        assert.equal(String(reverse.cashRegisterId), String(cash));
+        assert.equal(String(kept.cashRegisterId), String(cash));
+        assert.equal(String(reverse.cashRegisterId), String(openCash));
         assert.equal(String(reverse.userUpdated), String(user));
         assert.ok(reverse.createdAt > kept.createdAt);
     });
@@ -95,6 +99,21 @@ describe("estorno e cancelamento (MongoDB)", { skip: url ? false : "defina MONGO
         assert.equal((await Orders.findById(order))!.status, "cancelled");
         assert.equal((await all()).length, 4);
         assert.equal(await sum(), 0);
+    });
+
+    it("sem caixa aberto, não estorna nem cancela pedido pago; pedido sem pagamento é cancelado", async () => {
+        await CashRegister.updateMany({}, { status: "closed" });
+        await createOrder();
+        const original = await Payments.create(payment(30));
+        const refused = (e: any) => e?.response?.status === 400 && /Abra o seu caixa/.test(e.response.message);
+        await assert.rejects(refund({ _id: original._id }), refused);
+        await assert.rejects(cancel(), refused);
+        assert.equal((await Orders.findById(order))!.status, "pending");
+        assert.deepEqual((await all()).map((p) => [p.total, p.refunded]), [[30, false]]);
+
+        await Payments.deleteMany({});
+        await cancel();
+        assert.equal((await Orders.findById(order))!.status, "cancelled");
     });
 
     it("se o estorno falhar, o pedido não é cancelado", async () => {
