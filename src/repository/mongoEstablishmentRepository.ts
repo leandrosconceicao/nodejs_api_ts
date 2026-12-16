@@ -81,7 +81,7 @@ export default class MongoEstablishmentRespository implements IEstablishmentRepo
 
         if (data.description) deliveryDistrict.description = data.description;
 
-        if (data.value) deliveryDistrict.value = data.value;
+        if (data.value !== undefined) deliveryDistrict.value = data.value;
 
         if (data.cep) deliveryDistrict.cep = data.cep;
 

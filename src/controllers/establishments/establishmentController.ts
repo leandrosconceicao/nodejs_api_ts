@@ -135,7 +135,7 @@ export default class EstablishmentsController {
 
             const update = z.object({
                 description: z.string().min(1).optional(),
-                value: z.number().min(0.01).optional(),
+                value: z.number().min(0).optional(), // zero é entrega grátis
                 cep: cepValidation.optional(),
             }).parse(req.body);
 
