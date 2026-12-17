@@ -440,14 +440,18 @@ export default class SpoolHandler implements ISpoolHandler {
         
         encoder.line(this.removerAcentos(category ?? "")).bold(true)
         .line(this.removerAcentos(description ?? "")).bold(false)
-        .table(
+        this.row(encoder, `${quantity}x ${this.formatNumber(unitPrice)}`, this.formatNumber(subtotal));
+    }
+
+    /// Descrição à esquerda e valor à direita na bobina de 58 mm (32 colunas).
+    /// 14 colunas cabem "- R$ 12.345,67"; com 8, o valor quebrava de linha.
+    private row(encoder: EscPosEncoder, label: string, value: string) {
+        encoder.table(
             [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
+                { width: 18, align: "left" },
+                { width: 14, align: "right" }
             ],
-            [
-                [`${quantity}x ${this.formatNumber(unitPrice)}`, this.formatNumber(subtotal)]
-            ]
+            [[label, value]]
         );
     }
 
@@ -455,62 +459,21 @@ export default class SpoolHandler implements ISpoolHandler {
         add.price ??= 0.0;
         const showValue = add.price > 0
         if (showValue) {
-            encoder.line(` + ${this.removerAcentos(add.name)} (${add.quantity}x)        ${this.formatNumber(add.price)}`);
+            this.row(encoder, `+ ${this.removerAcentos(add.name)} (${add.quantity}x)`, this.formatNumber(add.price));
         } else {
-            encoder.line(` + ${this.removerAcentos(add.name)}`);
+            encoder.line(`+ ${this.removerAcentos(add.name)}`);
         }
     }
 
     private receiptDetail(encoder: EscPosEncoder, subtotal: number, txService: number, discount: number, total: number, deliveryTax = 0) {
-        encoder.table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Subtotal", this.formatNumber(subtotal)]
-            ]
-        )
-
-        .table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Tx. servico", this.formatNumber(txService)]
-            ]
-        );
+        this.row(encoder, "Subtotal", this.formatNumber(subtotal));
+        this.row(encoder, "Tx. servico", this.formatNumber(txService));
         // No delivery o total inclui a entrega: sem esta linha as parcelas não fecham com o total
-        if (deliveryTax > 0)
-            encoder.table(
-                [
-                    { width: 24, align: "left" },
-                    { width: 8, align: "right" }
-                ],
-                [
-                    ["Tx. entrega", this.formatNumber(deliveryTax)]
-                ]
-            );
-        encoder.table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Desc. aplicado", `- ${this.formatNumber(discount)}`]
-            ]
-        ).bold(true)
-
-        .table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["TOTAl", this.formatNumber(total)]
-            ]
-        ).bold(false)
+        if (deliveryTax > 0) this.row(encoder, "Tx. entrega", this.formatNumber(deliveryTax));
+        this.row(encoder, "Desc. aplicado", `- ${this.formatNumber(discount)}`);
+        encoder.bold(true);
+        this.row(encoder, "TOTAL", this.formatNumber(total));
+        encoder.bold(false);
     }
 
     genererateReceipt = (order: IOrder) : string => {
