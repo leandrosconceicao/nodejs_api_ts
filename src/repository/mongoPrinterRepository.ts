@@ -22,6 +22,8 @@ export default class MongoPrinterRepository implements IPrinterRepository {
     async update(address: string, data: Partial<IPrinters>, storeCode?: string): Promise<void> {
         const filter = {
             address: address,
+            // Removida e cadastrada de novo, a mesma impressora tem dois registros
+            deleted: false,
             ...(storeCode ? { storeCode: new ObjectId(storeCode) } : {}),
         };
 

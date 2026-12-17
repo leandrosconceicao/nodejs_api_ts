@@ -11,6 +11,7 @@ import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { OrdersMiddleware } from "../src/middlewares/ordersMiddleware";
 import OrdersController from "../src/controllers/orders/ordersController";
 import { Establishments } from "../src/models/Establishments";
+import { CashRegister } from "../src/models/CashRegister";
 import { Orders, OrderStatus } from "../src/models/Orders";
 import { DeliveryOrders } from "../src/models/orders/delivery_orders";
 import { PaymentMethods } from "../src/models/PaymentMethods";
@@ -384,7 +385,7 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
 
     describe("cancelamento", () => {
         const controller = () => container.resolve(OrdersController);
-        const run = async (store: object, delivery: object) => {
+        const run = async (store: object, delivery: object, admin = id()) => {
             const published: any[] = [];
             const removed: any[] = [];
             const cloud = {
@@ -393,7 +394,7 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             };
             const ctrl = controller() as any;
             ctrl.cloudService = cloud;
-            const req: any = { params: { storeCode: String(store), id: String(delivery) }, autenticatedUser: { id: String(id()) } };
+            const req: any = { params: { storeCode: String(store), id: String(delivery) }, autenticatedUser: { id: String(admin) } };
             let status = 0, error: any;
             const res: any = { status: (c: number) => { status = c; return res; }, json: () => {} };
             const next = (e?: unknown) => { if (e) error = e; };
@@ -413,7 +414,9 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
             await DeliveryOrders.collection.insertOne({ _id: delivery, storeCode: store, status: "preparation", orderId: order, paymentMethod: id(), products: [] });
             await Payments.create({ storeCode: store, orderId: order, method: id(), total: 30, userCreate: user });
 
-            const result = await run(store, delivery);
+            const admin = id();
+            await CashRegister.collection.insertOne({ _id: id(), created_by: admin, storeCode: store, status: "open" });
+            const result = await run(store, delivery, admin);
 
             assert.equal(result.error, undefined);
             assert.equal((await Orders.findById(order))!.status, "cancelled");

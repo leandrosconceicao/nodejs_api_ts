@@ -8,6 +8,7 @@ import ApiResponse from "../../models/base/ApiResponse";
 import NotFoundError from "../../models/errors/NotFound";
 import { idValidation } from "../../utils/defaultValidations";
 import ReportHandler from "../../domain/handlers/reports/reportsHandler";
+import { salesByProducts, salesBySellers } from "../../domain/handlers/reports/salesReports";
 import { IProduct } from "../../domain/types/IProduct";
 
 var ObjectId = mongoose.Types.ObjectId;
@@ -22,6 +23,13 @@ interface ReportQuery {
     updated_at?: any,
 }
 
+const storePeriodValidation = z.object({
+    storeCode: idValidation,
+    from: z.string().datetime({offset: true}),
+    to: z.string().datetime({offset: true}),
+    category: idValidation.optional(),
+});
+
 interface IPreparation {
     order?: string,
     products?: IOrderProduct[],
@@ -29,6 +37,24 @@ interface IPreparation {
 };
 
 export default class ReportsController {
+
+    static async salesByProducts(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { storeCode, from, to, category } = storePeriodValidation.parse(req.query);
+            ApiResponse.success(await salesByProducts(storeCode, new PeriodQuery(from, to).build(), category)).send(res);
+        } catch (e) {
+            next(e);
+        }
+    }
+
+    static async salesBySellers(req: Request, res: Response, next: NextFunction) {
+        try {
+            const { storeCode, from, to } = storePeriodValidation.parse(req.query);
+            ApiResponse.success(await salesBySellers(storeCode, new PeriodQuery(from, to).build())).send(res);
+        } catch (e) {
+            next(e);
+        }
+    }
 
     static async establishmentAnaltic(req: Request, res: Response, next: NextFunction) {
         try {
