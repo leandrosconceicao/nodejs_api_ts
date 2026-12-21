@@ -63,6 +63,7 @@ interface IReceiptOrdersProductsAddOnes {
 }
 
 interface IReceiptPayments {
+    _id: string | mongoose.Types.ObjectId,
     method: mongoose.Types.ObjectId,
     total: number,
     description?: string

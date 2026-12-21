@@ -128,9 +128,10 @@ export default class MongoAccountRepository implements IAccountRepository {
                 products: e.products,
             }),
             payments: pays.map((el) => <IReceiptPayments> {
+                _id: el._id,
                 total: el.total,
                 description: el.methodData?.description,
-                method: el._id
+                method: el.method
             }),
             allProductsHasTipValue: ords.every((order) => order.products.every((product) => (product.tipValue ?? 0.0) > 0))
         };

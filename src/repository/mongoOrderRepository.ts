@@ -593,7 +593,8 @@ export default class MongoOrderRepository implements IOrderRepository {
             _id: new ObjectId(orderId),
         }, {
             discount: discount,
-            updatedBy: updatedById,
+            discountBy: new ObjectId(updatedById),
+            updated_by: new ObjectId(updatedById),
         }, {
             new: true
         });

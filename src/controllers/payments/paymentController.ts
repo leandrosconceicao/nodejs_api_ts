@@ -7,6 +7,7 @@ import { getOpenCashRegister } from "./cashRegisterController";
 import { idValidation } from "../../utils/defaultValidations";
 import z from "zod";
 import { Accounts } from "../../models/Accounts";
+import { assertStorePaymentMethod } from "../../domain/handlers/orders/orderPricing";
 import { refundPayments } from "../../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
@@ -130,6 +131,7 @@ export default class PaymentController {
         //     });
         //     return payment;
         // }
+        await assertStorePaymentMethod(data.storeCode, data.method);
         const newPayment = new Payments(data);
         const process = await newPayment.save();
         return process;

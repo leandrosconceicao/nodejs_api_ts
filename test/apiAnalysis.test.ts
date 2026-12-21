@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { container } from "tsyringe";
 import IAccountRepository from "../src/domain/interfaces/IAccountRepository";
+import { assertStorePaymentMethod } from "../src/domain/handlers/orders/orderPricing";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { IProductRepository } from "../src/domain/interfaces/IProductRepository";
 import PaymentController from "../src/controllers/payments/paymentController";
@@ -111,6 +112,46 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
         const closed = await Accounts.create({ description: "Mesa 2", storeCode: id(), created_by: id(), status: "closed" });
         assert.equal(await accounts().accountIsOpen(String(closed._id)), false);
         assert.equal(await accounts().accountIsOpen(String(id())), false);
+    });
+
+    it("desconto registra quem aplicou, mesmo depois de outra alteração", async () => {
+        const store = await Establishments.create({ name: "Loja", ownerId: "1" } as any);
+        const order = await newOrder({ storeCode: store._id });
+        const [who, cook] = [String(id()), String(id())];
+        await orders().applyDiscount(String(order._id), 10, who);
+        let doc: any = await saved(order._id);
+        assert.deepEqual([doc.discount, String(doc.discountBy), String(doc.updated_by)], [0.1, who, who]);
+        await orders().setPreparation(String(order._id), cook, true);
+        doc = await saved(order._id);
+        assert.deepEqual([String(doc.discountBy), String(doc.updated_by)], [who, cook]);
+    });
+
+    it("extrato da conta traz a forma de pagamento e o código do pagamento", async () => {
+        const store = id();
+        const account = await Accounts.create({ description: "Mesa", storeCode: store, created_by: id() });
+        const method = await PaymentMethods.create({ description: "Pix", storeCode: store, created_by: id() } as any);
+        const payment = await Payments.create({ storeCode: store, accountId: account._id, method: method._id, total: 5 } as any);
+        const [line] = (await accounts().findOne(String(account._id))).payments;
+        assert.deepEqual([String(line._id), String(line.method), line.description, line.total], [String(payment._id), String(method._id), "Pix", 5]);
+    });
+
+    it("forma de pagamento desativada não entra em pedido nem em recebimento", async () => {
+        const store = id();
+        const account = await Accounts.create({ description: "Mesa", storeCode: store, created_by: id() });
+        const method = await PaymentMethods.create({ description: "Vale", storeCode: store, created_by: id() } as any);
+        const pay = () => PaymentController.savePayment({ accountId: String(account._id), storeCode: String(store), method: String(method._id), total: 5 });
+        const check = () => assertStorePaymentMethod(String(store), method._id);
+
+        await pay();
+        await check();
+        await PaymentMethods.updateOne({ _id: method._id }, { enabled: false });
+        await assert.rejects(pay(), refusal(400, /desativada/));
+        await assert.rejects(check(), refusal(400, /desativada/));
+        assert.equal(await Payments.countDocuments(), 1);
+
+        // Cadastro antigo, sem o campo, continua valendo
+        await PaymentMethods.collection.updateOne({ _id: method._id }, { $unset: { enabled: 1 } });
+        await check();
     });
 
     it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {
