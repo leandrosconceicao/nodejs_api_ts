@@ -1,0 +1,154 @@
+import "./setup";
+import "../src/dependencyInjection";
+import { after, before, beforeEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import mongoose from "mongoose";
+import { container } from "tsyringe";
+import IAccountRepository from "../src/domain/interfaces/IAccountRepository";
+import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
+import { IProductRepository } from "../src/domain/interfaces/IProductRepository";
+import PaymentController from "../src/controllers/payments/paymentController";
+import PaymentMethodsController from "../src/controllers/payments/paymentMethodsControllers";
+import { CashRegisterController } from "../src/controllers/payments/cashRegisterController";
+import { Accounts } from "../src/models/Accounts";
+import { CashRegister } from "../src/models/CashRegister";
+import { Category } from "../src/models/Categories";
+import { Establishments } from "../src/models/Establishments";
+import { Orders } from "../src/models/Orders";
+import { PaymentMethods } from "../src/models/PaymentMethods";
+import { Payments } from "../src/models/Payments";
+import { Products } from "../src/models/products/Products";
+import { Users } from "../src/models/Users";
+import { RegexBuilder } from "../src/utils/regexBuilder";
+
+describe("busca por nome", () => {
+    it("trata o texto literalmente, sem diferenciar maiúsculas", () => {
+        assert.ok(RegexBuilder.searchByName("coca").test("Coca-Cola 2L"));
+        for (const text of ["(", "[", "a\\", "*", "X-Tudo (duplo) + fritas?", "R$ 5.00 {1|2}^"])
+            assert.ok(RegexBuilder.searchByName(text.toLowerCase()).test(`antes ${text} depois`), text);
+        assert.ok(!RegexBuilder.searchByName(".*").test("Coca-Cola"));
+        assert.ok(!RegexBuilder.searchByName("(a+)+$").test("aaaa"));
+    });
+});
+
+const url = process.env.MONGO_TEST_URL;
+const id = () => new mongoose.Types.ObjectId();
+/** Recusa esperada: status e texto que chegam a quem chamou. */
+const refusal = (status: number, text: RegExp) => (e: any) => e.response?.status === status && text.test(e.response.message);
+
+describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
+    const models: mongoose.Model<any>[] = [Accounts, CashRegister, Category, Establishments, Orders, PaymentMethods, Payments, Products, Users];
+
+    before(async () => {
+        await mongoose.connect(url!, { dbName: "api_analysis_test" });
+        for (const model of models) await model.init();
+    });
+
+    after(async () => {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+
+    beforeEach(async () => {
+        for (const model of models) await model.deleteMany({});
+    });
+
+    const orders = () => container.resolve<IOrderRepository>("IOrderRepository");
+    const accounts = () => container.resolve<IAccountRepository>("IAccountRepository");
+    const products = [{ productId: id(), quantity: 1, unitPrice: 10 }];
+    const newOrder = (extra: object = {}) => Orders.create({ storeCode: id(), orderType: "account", products, ...extra });
+    const saved = async (orderId: unknown) => (await Orders.findById(orderId).lean())!;
+
+    it("produto novo guarda se precisa de preparo", async () => {
+        const store = id();
+        const category = await Category.create({ nome: "Lanches", storeCode: store });
+        const repo = container.resolve<IProductRepository>("IProductRepository");
+        for (const preparacao of [true, false]) {
+            const product = await repo.add({ produto: "X", storeCode: store, category: category._id, preparacao } as any);
+            assert.equal((await Products.findById(product._id).lean() as any).preparacao, preparacao);
+            await repo.update(String(product._id), { preparacao: !preparacao } as any);
+            assert.equal((await repo.findOne(String(product._id)) as any).preparacao, !preparacao);
+        }
+    });
+
+    it("pedido cancelado não muda ao marcar o preparo", async () => {
+        const order = await newOrder({ status: "cancelled" });
+        for (const ready of [true, false]) {
+            await assert.rejects(orders().setPreparation(String(order._id), String(id()), ready), refusal(400, /cancelado/));
+            await assert.rejects(orders().setPreparationBatch(String(id()), [{ id: String(order._id), isReady: ready }]), refusal(400, /cancelado/));
+        }
+        assert.equal((await saved(order._id)).status, "cancelled");
+    });
+
+    it("no lote, o cancelado é ignorado e os demais são atualizados", async () => {
+        const [open, cancelled] = [await newOrder(), await newOrder({ status: "cancelled" })];
+        const changed = await orders().setPreparationBatch(String(id()), [cancelled, open].map((o) => ({ id: String(o._id), isReady: true })));
+        assert.deepEqual(changed.map((e) => [String(e.order!._id), e.isReady]), [[String(open._id), true]]);
+        assert.equal((await saved(open._id)).status, "finished");
+        assert.equal((await saved(cancelled._id)).status, "cancelled");
+    });
+
+    it("pedido em aberto continua podendo ser concluído e reaberto; inexistente é 'não localizado'", async () => {
+        const order = await newOrder();
+        assert.equal((await orders().setPreparation(String(order._id), String(id()), true)).status, "finished");
+        assert.equal((await orders().setPreparation(String(order._id), String(id()), false)).status, "pending");
+        await assert.rejects(orders().setPreparation(String(id()), String(id()), true), refusal(404, /não localizado/));
+    });
+
+    it("conta excluída não recebe pedido nem pagamento", async () => {
+        const account = await Accounts.create({ description: "Mesa 1", storeCode: id(), created_by: id() });
+        const accountId = String(account._id);
+        assert.equal(await accounts().accountIsOpen(accountId), true);
+        await accounts().delete(accountId);
+        assert.equal(await accounts().accountIsOpen(accountId), false);
+        await assert.rejects(PaymentController.savePayment({
+            accountId, storeCode: String(id()), cashRegisterId: String(id()), userCreate: String(id()), method: String(id()), total: 5,
+        }), refusal(404, /Conta não localizada/));
+        assert.equal(await Payments.countDocuments(), 0);
+    });
+
+    it("conta fechada ou inexistente não está aberta", async () => {
+        const closed = await Accounts.create({ description: "Mesa 2", storeCode: id(), created_by: id(), status: "closed" });
+        assert.equal(await accounts().accountIsOpen(String(closed._id)), false);
+        assert.equal(await accounts().accountIsOpen(String(id())), false);
+    });
+
+    it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {
+        const store = await Establishments.create({ name: "Loja", ownerId: "OWNER-DOC", pixKey: "PIX-KEY", telegramChatId: "TELEGRAM-ID" } as any);
+        const user = await Users.create({ email: "ANA-EMAIL", pass: "PASS-HASH", username: "Ana", storeCode: store._id, token: "FCM-TOKEN" } as any);
+        const account = await Accounts.create({ description: "Mesa", storeCode: store._id, created_by: user._id });
+        const method = await PaymentMethods.create({ description: "Pix", storeCode: store._id, created_by: user._id } as any);
+        const cash = await CashRegister.create({ storeCode: store._id, created_by: user._id } as any);
+        const order = await newOrder({ storeCode: store._id, createdBy: user._id, accountId: account._id });
+        const payment = await Payments.create({ storeCode: store._id, method: method._id, total: 5, cashRegisterId: cash._id, userCreate: user._id } as any);
+
+        const call = async (action: Function, params: object) => {
+            let body: any, failure: any;
+            const res: any = { status: () => res, json: (value: any) => { body = value; } };
+            await action({ params, query: {} }, res, (e: unknown) => { failure = e; });
+            assert.ifError(failure);
+            return body;
+        };
+        const cashes = new CashRegisterController(), methods = new PaymentMethodsController();
+        const list: any = { params: {}, query: { storeCode: String(store._id) } };
+        await cashes.onFindAll(list, {} as any, (e?: unknown) => assert.ifError(e));
+
+        const answers: Record<string, any> = {
+            pedido: await orders().findOne(String(order._id)),
+            preparo: await orders().setPreparation(String(order._id), String(user._id), true),
+            lote: await orders().setPreparationBatch(String(user._id), [{ id: String(order._id), isReady: true }]),
+            "pedidos da conta": await orders().getOrdersFromAccount(String(account._id)),
+            contas: await accounts().findAll({ storeCode: store._id }),
+            pagamento: await call(PaymentController.findOne, { id: String(payment._id) }),
+            "forma de pagamento": await call(methods.getUserCash, { id: String(method._id) }),
+            caixa: await call(cashes.detail, { id: String(cash._id) }),
+            caixas: await list.result,
+        };
+        for (const [name, answer] of Object.entries(answers)) {
+            const text = JSON.stringify(answer);
+            assert.match(text, /"username":"Ana"/, name);
+            assert.doesNotMatch(text, /OWNER-DOC|PIX-KEY|TELEGRAM-ID|ANA-EMAIL|PASS-HASH|FCM-TOKEN/, name);
+        }
+        assert.equal((answers.pedido as any).storeCodeDetail.name, "Loja");
+    });
+});

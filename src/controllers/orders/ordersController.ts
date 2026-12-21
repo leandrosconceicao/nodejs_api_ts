@@ -30,8 +30,6 @@ const popuAccId = "accountDetail";
 const popuPayment = "-payments";
 const popuOrders = "-orders";
 const popuUser = "userCreate";
-const popuEstablish = "-establishments";
-const popuPass = "-pass";
 
 /**
  * Quantidade, vendido e ticket médio (sem cancelados) e cancelados: a mesma conta do resumo do app.
@@ -257,7 +255,7 @@ export default class OrdersController {
         })
             .populate(populateClient)
             .populate(popuAccId, [popuPayment, popuOrders])
-            .populate(popuUser, [popuEstablish, popuPass]);
+            .populate(popuUser, "username");
         return data;
     }
 

@@ -42,7 +42,7 @@ class CashRegisterController implements BaseController {
                 $eq: null
             }
             req.result = CashRegister.find(query)
-                .populate("userDetail", ["-establishments", "-pass"])
+                .populate("userDetail", "username")
             next();
         } catch (e) {
             next(e);
@@ -75,7 +75,7 @@ class CashRegisterController implements BaseController {
         try {
             const id = idValidation.parse(req.params.id);
             const data = await CashRegister.findById<ICashRegister>(id)
-            .populate("userDetail", ["-establishments", "-pass"])
+            .populate("userDetail", "username")
             .populate("suppliersAndWithdraws")
             .populate("cashRegisterCompare")
             .populate({
