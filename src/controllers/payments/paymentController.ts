@@ -59,6 +59,9 @@ export default class PaymentController {
 
     static async add(req: Request, res: Response, next: NextFunction) {
         try {
+            // Quem lança é o usuário autenticado, não o informado no corpo
+            req.body.userCreate = req.autenticatedUser!.id;
+            req.body.userUpdated = req.autenticatedUser!.id;
             const cashOpened = await getOpenCashRegister(req.body.userCreate);
             if (!cashOpened) {
                 throw ApiResponse.badRequest("Usuário não possui caixa aberto para realizar lançamentos")

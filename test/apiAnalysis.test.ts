@@ -21,6 +21,9 @@ import { Payments } from "../src/models/Payments";
 import { Products } from "../src/models/products/Products";
 import { Users } from "../src/models/Users";
 import { RegexBuilder } from "../src/utils/regexBuilder";
+import { establishmentAttributes, establishmentUpdateValidation } from "../src/models/Establishments";
+import errorCatcher from "../src/middlewares/errorCatcher";
+import { AxiosError } from "axios";
 
 describe("busca por nome", () => {
     it("trata o texto literalmente, sem diferenciar maiúsculas", () => {
@@ -154,6 +157,22 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
         await check();
     });
 
+    it("pagamento lançado fica em nome de quem está logado, não de quem o corpo diz", async () => {
+        const store = id(), me = id(), other = id();
+        const account = await Accounts.create({ description: "Mesa", storeCode: store, created_by: me });
+        const method = await PaymentMethods.create({ description: "Pix", storeCode: store, created_by: me } as any);
+        await CashRegister.create({ storeCode: store, created_by: me } as any);
+        await CashRegister.create({ storeCode: store, created_by: other } as any);
+        let failure: any;
+        const res: any = { status: () => res, json: () => {} };
+        const body = { accountId: String(account._id), storeCode: String(store), method: String(method._id), total: 5, userCreate: String(other), userUpdated: String(other) };
+        await PaymentController.add({ body, autenticatedUser: { id: String(me) } } as any, res, (e: unknown) => { failure = e; });
+        assert.ifError(failure);
+        const saved: any = await Payments.findOne().lean();
+        const mine: any = await CashRegister.findOne({ created_by: me }).lean();
+        assert.deepEqual([String(saved.userCreate), String(saved.userUpdated), String(saved.cashRegisterId)], [String(me), String(me), String(mine._id)]);
+    });
+
     it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {
         const store = await Establishments.create({ name: "Loja", ownerId: "OWNER-DOC", pixKey: "PIX-KEY", telegramChatId: "TELEGRAM-ID" } as any);
         const user = await Users.create({ email: "ANA-EMAIL", pass: "PASS-HASH", username: "Ana", storeCode: store._id, token: "FCM-TOKEN" } as any);
@@ -191,5 +210,26 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
             assert.doesNotMatch(text, /OWNER-DOC|PIX-KEY|TELEGRAM-ID|ANA-EMAIL|PASS-HASH|FCM-TOKEN/, name);
         }
         assert.equal((answers.pedido as any).storeCodeDetail.name, "Loja");
+    });
+});
+
+describe("gorjeta da loja", () => {
+    it("recusa valor negativo no cadastro e na alteração", () => {
+        assert.equal(establishmentUpdateValidation.safeParse({ tipValue: -0.1 }).success, false);
+        assert.equal(establishmentUpdateValidation.safeParse({ tipValue: 0.1 }).success, true);
+        assert.equal(establishmentUpdateValidation.safeParse({ tipValue: 0 }).success, true);
+        assert.equal(establishmentAttributes.shape.tipValue.safeParse(-1).success, false);
+    });
+});
+
+describe("tratamento de erros", () => {
+    it("falha de rede sem resposta vira erro do servidor em vez de quebrar o tratamento", () => {
+        let status = 0;
+        const res: any = { status: (s: number) => { status = s; return res; }, json: () => {} };
+        errorCatcher(new AxiosError("timeout", "ECONNABORTED"), { ip: "", get: () => "" } as any, res, () => {});
+        assert.equal(status, 500);
+        const answered = new AxiosError("x", "ERR_BAD_REQUEST", undefined, undefined, { status: 400, data: { mensagem: "CEP inválido" } } as any);
+        errorCatcher(answered, {} as any, res, () => {});
+        assert.equal(status, 400);
     });
 });

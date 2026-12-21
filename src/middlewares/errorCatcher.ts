@@ -34,10 +34,13 @@ export default function(err: Error, req: express.Request, res: express.Response,
         return err.send(res);
     }
     if (err instanceof AxiosError) {
-        if (err.response!.status < 499) {
-            return ApiResponse.badRequest(err.response!.data.mensagem).send(res);
+        // Sem resposta (rede, tempo esgotado) não há status: vira erro do servidor
+        const status = err.response?.status;
+        const message = (err.response?.data as any)?.mensagem;
+        if (status && status < 499) {
+            return ApiResponse.badRequest(message).send(res);
         }
-        return ApiResponse.serverError(err.response!.data.mensagem).send(res);
+        return ApiResponse.serverError(message).send(res);
     }
     if (err instanceof ApiResponse) {
         return err.send(res);

@@ -44,7 +44,7 @@ const establishmentAttributes = z.object({
         type: z.string().default("Point"),
         coordinates: z.array(z.number()),
     }).optional(),
-    tipValue: z.number().default(0.0),
+    tipValue: z.number().min(0, { message: "Gorjeta não pode ser negativa" }).default(0.0),
     maxDiscountAllowed: MAX_DISCOUNT_VALUE.optional()
 });
 
@@ -63,7 +63,7 @@ const establishmentUpdateValidation = z.object({
         type: z.string().default("Point"),
         coordinates: z.array(z.number()),
     }).optional(),
-    tipValue: z.number().optional(),
+    tipValue: z.number().min(0, { message: "Gorjeta não pode ser negativa" }).optional(),
     maxDiscountAllowed: MAX_DISCOUNT_VALUE.optional(),
     printEnabled: z.boolean().optional()
 });
