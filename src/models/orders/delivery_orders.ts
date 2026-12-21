@@ -29,6 +29,10 @@ const deliveryOrdersSchema = new mongoose.Schema({
         }
     },
     observation: String,
+    // Valor em dinheiro para o qual o entregador deve levar troco
+    changeFor: Number,
+    // Motivo informado pela loja ao recusar
+    denialReason: String,
     paymentMethod: {
         required: [true, "Parametro (paymentMethod) é obrigatório"],
         type: ObjectId,

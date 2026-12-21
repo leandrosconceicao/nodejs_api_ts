@@ -5,6 +5,9 @@ var ObjectId = mongoose.Types.ObjectId;
 
 const CASH_REGISTER_COMPARE_VALIDATION = z.object({
     cashId: idValidation,
+    // O app que conta a gaveta envia true. Os anteriores mandavam só os recebimentos em dinheiro,
+    // que não podem ser comparados com o saldo da gaveta
+    cashCounted: z.boolean().optional(),
     valuesByMethod: z.array(z.object({
         methodId: idValidation,
         total: z.number()
@@ -15,11 +18,13 @@ interface ICashRegisterCompare {
     cashId: string,
     valuesByMethod: {
         methodId: string,
-        methodData: {
+        methodData?: {
             description: string,
-            taxes: number
+            isCash?: boolean
         },
-        total: number
+        total: number,
+        /** Valor esperado no fechamento; ausente nos caixas fechados por apps anteriores. */
+        expected?: number
     }[]
 }
 
@@ -28,7 +33,8 @@ const CASH_REGISTER_COMPARE_VALUES = new mongoose.Schema({
         type: ObjectId,
         ref: 'paymentMethods'
     },
-    total: Number
+    total: Number,
+    expected: { type: Number, default: undefined }
 })
 
 CASH_REGISTER_COMPARE_VALUES.virtual("methodData", {
@@ -37,6 +43,8 @@ CASH_REGISTER_COMPARE_VALUES.virtual("methodData", {
     foreignField: "_id",
     justOne: true
 });
+
+CASH_REGISTER_COMPARE_VALUES.set('toJSON', { virtuals: true });
 
 const CASH_REGISTER_COMPARE_SCHEMA = new mongoose.Schema({
     cashId: {

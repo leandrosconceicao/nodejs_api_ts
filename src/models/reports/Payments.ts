@@ -5,7 +5,8 @@ interface IPaymentsByMethods {
     payments: Array<{
         _id: string,
         orderId?: string,
-        total: number
+        total: number,
+        createdAt?: Date
     }>,
 }
 

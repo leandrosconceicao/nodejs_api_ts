@@ -12,6 +12,10 @@ export class DeliveryOrderDto {
     orderId?: string | MongoId;
     storeCode: string | MongoId;
     createdAt?: Date;
+    /** Última mudança (status): o app mostra o tempo em cada etapa e "atualizado às". */
+    updatedAt?: Date;
+    /** Número do pedido real, criado no aceite. */
+    pedidosId?: number;
     client: ClientDto;
     status: OrderStatus;
     paymentMethod: string;
@@ -19,6 +23,8 @@ export class DeliveryOrderDto {
     products: IOrderProduct[];
     totalProduct?: number;
     observation?: string;
+    changeFor?: number;
+    denialReason?: string;
     trackingToken?: string;
 
     /** O código de acompanhamento só é incluído na resposta da criação do pedido. */
@@ -31,6 +37,7 @@ export class DeliveryOrderDto {
         this.orderId = order.orderId;
         this.storeCode = order.storeCode;
         this.createdAt = order.createdAt;
+        this.updatedAt = order.updatedAt;
         this.client = new ClientDto(order.client);
         this.status = order.status;
         this.paymentMethod = order.paymentMethod;
@@ -38,6 +45,13 @@ export class DeliveryOrderDto {
         this.products = order.products;
         this.totalProduct = order.totalProduct;
         this.observation = order.observation;
+        this.changeFor = order.changeFor;
+        this.denialReason = order.denialReason;
+    }
+
+    /** Para a lista da equipe: sem os produtos (o card não usa; o detalhe é buscado pelo ID). */
+    static toSummaryList(orders: IDeliveryOrder[]) {
+        return orders.map((e) => Object.assign(new DeliveryOrderDto(e), { products: [] }))
     }
 
     static toList(orders: IDeliveryOrder[]) {

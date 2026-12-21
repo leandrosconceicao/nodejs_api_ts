@@ -20,6 +20,8 @@ const orderMiddleware = container.resolve(OrdersMiddleware);
 
 export default express.Router()
     .get(Endpoints.orders, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, queryRequestMiddleware, orderController.parsedFindAll)
+    // Antes de "/:id", que trataria "summary" como um ID
+    .get(`${Endpoints.orders}/summary`, authenticate, sameStore((req) => req.query.storeCode), orderController.findAll, orderController.summary)
     .get(`${Endpoints.orders}/:id`, publicReadLimit, optionalAuthenticate, orderController.findOne)
     .post(Endpoints.orders, optionalAuthenticate, anonymousOrderLimit, restrictCustomerOrder, storeOrderChecks, orderController.newOrder, orderMiddleware.addPreparationOrder, orderMiddleware.manageWithDrawMonitor, spoolMiddleware.printerSpoolMiddleware)
     .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)

@@ -10,8 +10,10 @@ import mongoose from "mongoose";
 import CashRegisterError from "../../models/errors/CashRegisterError";
 import PaymentController from "./paymentController";
 import { CASH_REGISTER_COMPARE_VALIDATION, CashRegisterCompare } from "../../models/CashRegisterCompare";
+import { PaymentMethods } from "../../models/PaymentMethods";
 import { IPrinterSpool, SpoolType } from "../../domain/types/IPrinterSpool";
 import { inTransaction } from "../../utils/transaction";
+import { formatMoney, toCents } from "../../utils/formatMoney";
 var ObjectId = mongoose.Types.ObjectId;
 
 class CashRegisterController implements BaseController {
@@ -80,7 +82,8 @@ class CashRegisterController implements BaseController {
                 path: "cashRegisterCompare",
                 populate: {
                     path: "valuesByMethod.methodData",
-                    model: "paymentMethods"
+                    model: "paymentMethods",
+                    select: "description isCash"
                 }
             })
             if (!data) {
@@ -98,7 +101,7 @@ class CashRegisterController implements BaseController {
     async onDeleteData(req: Request, res: Response, next: NextFunction): Promise<void> {
         try {
             const id = idValidation.parse(req.params.id);
-            const compareData = CASH_REGISTER_COMPARE_VALIDATION.parse(req.body);
+            const { cashCounted, ...compareData } = CASH_REGISTER_COMPARE_VALIDATION.parse(req.body);
 
             if (compareData.cashId !== id) {
                 throw new CashRegisterError("O confronto informado não pertence a este caixa");
@@ -120,6 +123,9 @@ class CashRegisterController implements BaseController {
                 if (!closed) {
                     throw new CashRegisterError("Caixa já está fechado");
                 }
+
+                if (cashCounted)
+                    compareData.valuesByMethod = await withExpected(closed, compareData.valuesByMethod, session);
 
                 await new CashRegisterCompare(compareData).save({ session });
 
@@ -162,8 +168,8 @@ class CashRegisterController implements BaseController {
 
                 if (data.type === "withdraw") {
                     const balance = await getCashBalance(locked, session);
-                    if (data.value > balance) {
-                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${balance.toFixed(2)})`);
+                    if (toCents(data.value) > balance) {
+                        throw new CashRegisterError(`Sangria maior que o saldo em dinheiro do caixa (${formatMoney(balance)})`);
                     }
                 }
 
@@ -185,7 +191,20 @@ async function getCashBalance(cash: { _id: any, openValue?: number | null }, ses
     const movements = await CashRegisterMovements.find({ cashRegisterId: cash._id }, null, { session });
     const supplies = movements.filter((m) => m.type === "supply").reduce((sum, m) => sum + m.value, 0);
     const withdraws = movements.filter((m) => m.type === "withdraw").reduce((sum, m) => sum + m.value, 0);
-    return (cash.openValue ?? 0) + cashReceived + supplies - withdraws;
+    return toCents((cash.openValue ?? 0) + cashReceived + supplies - withdraws);
+}
+
+/** Junta a cada valor informado o esperado: na forma em dinheiro, o saldo da gaveta; nas outras, os recebimentos. */
+async function withExpected<T extends { methodId: string }>(cash: { _id: any, openValue?: number | null }, values: T[], session: mongoose.ClientSession) {
+    const balance = await getCashBalance(cash, session);
+    const payments = await PaymentController.getPayments({ cashRegisterId: cash._id }, session);
+    const cashMethods = await PaymentMethods.find({ _id: { $in: values.map((v) => v.methodId) }, isCash: true }, "_id", { session });
+    return values.map((value) => ({
+        ...value,
+        expected: cashMethods.some((m) => String(m._id) === value.methodId)
+            ? balance
+            : toCents(payments.find((p) => String(p._id) === value.methodId)?.total ?? 0),
+    }));
 }
 
 async function findCashRegister(id: string) {

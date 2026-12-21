@@ -27,6 +27,7 @@ export class OrderDto implements IOrder {
     accountDetail?: IAccount;
     storeCodeDetail?: IEstablishments;
     paymentDetail?: IPayment;
+    paymentMethodDetail?: { _id?: string | MongoId, description?: string };
     subTotal?: number;
     totalProduct?: number;
     totalTip?: number;
@@ -52,6 +53,8 @@ export class OrderDto implements IOrder {
         this.accountDetail = order.accountDetail;
         this.storeCodeDetail = order.storeCodeDetail;
         this.paymentDetail = order.paymentDetail;
+        if (order.paymentMethodDetail)
+            this.paymentMethodDetail = { _id: order.paymentMethodDetail._id, description: order.paymentMethodDetail.description };
         this.subTotal = order.subTotal;
         this.totalProduct = order.totalProduct;
         this.totalTip = order.totalTip;

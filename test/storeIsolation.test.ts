@@ -120,6 +120,8 @@ const foreignStore: Case[] = [
     ["GET", `/reports/quantify_sales?storeCode=${STORE_B}`],
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_B}`],
     ["GET", `/reports/paymentsByMethods?storeCode=${STORE_B}`],
+    ["GET", `/reports/sales_by_products?storeCode=${STORE_B}`],
+    ["GET", `/reports/sales_by_sellers?storeCode=${STORE_B}`],
     ["GET", `/reports/establishment_analytic/${STORE_B}`],
     ["GET", `/orders?storeCode=${STORE_B}`],
     ["GET", `/orders/delivery_orders/${STORE_B}`],
@@ -171,6 +173,7 @@ const foreignRecord: Case[] = [
     ["DELETE", "/payments", { payments: [OWN, FOREIGN] }],
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}&product=${OWN}&product=${FOREIGN}`],
     ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}&category=${FOREIGN}`],
+    ["GET", `/reports/sales_by_products?storeCode=${STORE_A}&category=${FOREIGN}`],
     ["GET", `/reports/paymentsByCashregister/${FOREIGN}`],
     ["DELETE", `/orders/${FOREIGN}`],
     ["POST", "/orders", { storeCode: STORE_A, createdBy: FOREIGN }],
@@ -211,6 +214,8 @@ describe("isolamento entre estabelecimentos", () => {
             ["GET", `/reports/quantify_sales?storeCode=${STORE_A}`],
             ["GET", `/reports/quantify_sales_by_product?storeCode=${STORE_A}`],
             ["GET", `/reports/paymentsByMethods?storeCode=${STORE_A}`],
+            ["GET", `/reports/sales_by_products?storeCode=${STORE_A}`],
+            ["GET", `/reports/sales_by_sellers?storeCode=${STORE_A}`],
             ["GET", `/reports/paymentsByCashregister/${OWN}`],
             ["GET", `/reports/establishment_analytic/${STORE_A}`],
         ];
@@ -225,6 +230,12 @@ describe("isolamento entre estabelecimentos", () => {
         assert.equal(await call("PUT", path, "superUser", { name: "x" }), 404);
         assert.equal(String(filters[0].storeCode), STORE_A);
         assert.equal(filters[1].storeCode, undefined);
+
+        assert.equal(await call("PUT", path, "operator", { name: "x", storeCode: STORE_B }), 404);
+        assert.equal(await call("PUT", path, "superUser", { name: "x", storeCode: STORE_B }), 404);
+        assert.equal(String(filters[2].storeCode), STORE_A);
+        assert.equal(String(filters[3].storeCode), STORE_B);
+        assert.ok(filters.every((filter) => filter.deleted === false), "impressora removida não é alterada");
     });
 
     it("listagens sem storeCode ficam restritas à própria loja", async () => {

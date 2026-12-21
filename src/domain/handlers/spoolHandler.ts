@@ -11,6 +11,8 @@ import { IReceiptOrdersProducts } from "../../models/Accounts";
 import { DeliveryOrders } from "../../models/orders/delivery_orders";
 import mongoose from "mongoose";
 
+import { toCents } from "../../utils/formatMoney";
+
 var ObjectId = mongoose.Types.ObjectId;
 
 const popuAccId = "accountDetail";
@@ -133,6 +135,14 @@ export default class SpoolHandler implements ISpoolHandler {
             encoder.text(`TOTAL: ${this.formatNumber(order.subTotal ?? 0)}`);
             
             encoder.newline().line("----------------------------");
+
+            if (order.changeFor) {
+                encoder.text(`LEVAR TROCO PARA: ${this.formatNumber(order.changeFor)}`).newline();
+            }
+
+            if (order.observation) {
+                encoder.text(`OBS: ${this.removerAcentos(order.observation)}`).newline().line("----------------------------");
+            }
         
             // ═══════════════════════════════════════════════════════════
             // INSTRUÇÕES DO ENTREGADOR
@@ -251,14 +261,25 @@ export default class SpoolHandler implements ISpoolHandler {
 
         if (cash.status === "closed" && cash.cashRegisterCompare.length) {
             encoder.newline();
-            encoder.line("Confronto de caixa");
+            encoder.line("Conferencia do caixa");
             encoder.newline();
 
             const compare = cash.cashRegisterCompare[0];
             
             compare.valuesByMethod.forEach((method) => {
-                const methodDetail = method.methodData;
-                encoder.line(`${this.removerAcentos(methodDetail.description)}: ${this.formatNumber(method.total)}`)
+                const description = this.removerAcentos(method.methodData?.description ?? "");
+
+                // Caixa fechado por app anterior: sem o esperado, não há o que comparar
+                if (method.expected == null) {
+                    encoder.line(`${description}: ${this.formatNumber(method.total)}`);
+                    return;
+                }
+
+                const difference = toCents(method.total - method.expected);
+                encoder.line(method.methodData?.isCash ? "Dinheiro na gaveta" : description);
+                encoder.line(`  Esperado: ${this.formatNumber(method.expected)}`);
+                encoder.line(`  Informado: ${this.formatNumber(method.total)}`);
+                encoder.line(difference === 0 ? "  Confere" : `  ${difference < 0 ? "Faltam" : "Sobram"}: ${this.formatNumber(Math.abs(difference))}`);
             });
 
         }
@@ -419,14 +440,18 @@ export default class SpoolHandler implements ISpoolHandler {
         
         encoder.line(this.removerAcentos(category ?? "")).bold(true)
         .line(this.removerAcentos(description ?? "")).bold(false)
-        .table(
+        this.row(encoder, `${quantity}x ${this.formatNumber(unitPrice)}`, this.formatNumber(subtotal));
+    }
+
+    /// Descrição à esquerda e valor à direita na bobina de 58 mm (32 colunas).
+    /// 14 colunas cabem "- R$ 12.345,67"; com 8, o valor quebrava de linha.
+    private row(encoder: EscPosEncoder, label: string, value: string) {
+        encoder.table(
             [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
+                { width: 18, align: "left" },
+                { width: 14, align: "right" }
             ],
-            [
-                [`${quantity}x ${this.formatNumber(unitPrice)}`, this.formatNumber(subtotal)]
-            ]
+            [[label, value]]
         );
     }
 
@@ -434,51 +459,21 @@ export default class SpoolHandler implements ISpoolHandler {
         add.price ??= 0.0;
         const showValue = add.price > 0
         if (showValue) {
-            encoder.line(` + ${this.removerAcentos(add.name)} (${add.quantity}x)        ${this.formatNumber(add.price)}`);
+            this.row(encoder, `+ ${this.removerAcentos(add.name)} (${add.quantity}x)`, this.formatNumber(add.price));
         } else {
-            encoder.line(` + ${this.removerAcentos(add.name)}`);
+            encoder.line(`+ ${this.removerAcentos(add.name)}`);
         }
     }
 
-    private receiptDetail(encoder: EscPosEncoder, subtotal: number, txService: number, discount: number, total: number) {
-        encoder.table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Subtotal", this.formatNumber(subtotal)]
-            ]
-        )
-
-        .table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Tx. servico", this.formatNumber(txService)]
-            ]
-        )
-        .table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["Desc. aplicado", `- ${this.formatNumber(discount)}`]
-            ]
-        ).bold(true)
-
-        .table(
-            [
-                { width: 24, align: "left" },
-                { width: 8, align: "right" }
-            ],
-            [
-                ["TOTAl", this.formatNumber(total)]
-            ]
-        ).bold(false)
+    private receiptDetail(encoder: EscPosEncoder, subtotal: number, txService: number, discount: number, total: number, deliveryTax = 0) {
+        this.row(encoder, "Subtotal", this.formatNumber(subtotal));
+        this.row(encoder, "Tx. servico", this.formatNumber(txService));
+        // No delivery o total inclui a entrega: sem esta linha as parcelas não fecham com o total
+        if (deliveryTax > 0) this.row(encoder, "Tx. entrega", this.formatNumber(deliveryTax));
+        this.row(encoder, "Desc. aplicado", `- ${this.formatNumber(discount)}`);
+        encoder.bold(true);
+        this.row(encoder, "TOTAL", this.formatNumber(total));
+        encoder.bold(false);
     }
 
     genererateReceipt = (order: IOrder) : string => {
@@ -548,7 +543,7 @@ export default class SpoolHandler implements ISpoolHandler {
             .line("----------------------------")
 
 
-            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, (order.totalProduct ?? 0.0) * (order.discount ?? 0.0), order.subTotal ?? 0.0)
+            this.receiptDetail(encoder, order.totalProduct ?? 0.0, order.totalTip ?? 0.0, (order.totalProduct ?? 0.0) * (order.discount ?? 0.0), order.subTotal ?? 0.0, order.deliveryTax ?? 0.0)
 
             encoder.line("----------------------------")
 

@@ -1,4 +1,5 @@
 import { Category, ICategory } from "../models/Categories";
+import { IProduct } from "../domain/types/IProduct";
 import mongoose from "mongoose";
 import ICategoryRepository from "../domain/interfaces/ICategoryRepository";
 import { RegexBuilder } from "../utils/regexBuilder";
@@ -8,9 +9,12 @@ import NotFoundError from "../models/errors/NotFound";
 import ICloudService from "../domain/interfaces/ICloudService";
 import { delay, inject, injectable, registry } from "tsyringe";
 import MenuItems from "../models/MenuItems";
+import { AddOnes } from "../models/products/AddOnes";
 
 
 var ObjectId = mongoose.Types.ObjectId;
+
+const requiredAddOnes = (product: IProduct) => (product.addOnes ?? []).filter((e) => e.isRequired).map((e) => String(e._id));
 
 @injectable()
 @registry([
@@ -64,21 +68,39 @@ export default class MongoCategoryRepository implements ICategoryRepository {
                 },
             },
         ]);
+        const addOnePrices = await this.requiredAddOnePrices(storeCode, data);
+
         data.forEach((category) => {
+            // A imagem da categoria vai só na categoria: em base64, repetida por produto, pesava a resposta
+            category.products?.sort((a, b) => (a.produto ?? "").localeCompare(b.produto ?? "", "pt-BR", { numeric: true }));
             category.products?.forEach((products: any) => {
+                const required = requiredAddOnes(products).map((id) => addOnePrices.get(id) ?? []);
+                // Obrigatório com custo: o preço do produto sozinho não é o que a pessoa paga
+                if (required.some((prices) => prices.some((price) => price > 0))) {
+                    products.startingPrice = required.reduce((total, prices) => total + (prices.length ? Math.min(...prices) : 0), products.preco ?? 0);
+                }
                 products.category = {
                     nome: category.nome,
                     storeCode: category.storeCode,
                     ordenacao: category.ordenacao,
                     createDate: category.createDate,
-                    image: category.image,
                     _id: category._id,
                 },
-                products.thumbnail = products.images.find((e: any) => e.thumbnail)?.link || ""
+                // Sem capa marcada, vale a primeira imagem. Produto antigo pode não ter o campo
+                products.thumbnail = (products.images?.find((e: any) => e.thumbnail) ?? products.images?.[0])?.link || ""
             })
         })
 
         return data;
+    }
+
+    /** Preços dos itens de cada complemento obrigatório do cardápio. */
+    private async requiredAddOnePrices(storeCode: string, categories: ICategory[]): Promise<Map<string, number[]>> {
+        const ids = [...new Set(categories.flatMap((category) => category.products ?? []).flatMap(requiredAddOnes))];
+        if (!ids.length) return new Map();
+
+        const addOnes = await AddOnes.find({ _id: { $in: ids }, storeCode: new ObjectId(storeCode) });
+        return new Map(addOnes.map((addOne) => [String(addOne._id), (addOne.items ?? []).map((item) => item.price ?? 0)]));
     }
 
     updateOrdenation(storeCode: string, data: Array<{ id: string; ordenacao: number; }>): Promise<any> {

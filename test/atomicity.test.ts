@@ -8,6 +8,7 @@ import { container } from "tsyringe";
 import FrontDeskHandler from "../src/domain/handlers/orders/frontDeskHandler";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { CashRegisterController } from "../src/controllers/payments/cashRegisterController";
+import SpoolHandler from "../src/domain/handlers/spoolHandler";
 import { CashRegister } from "../src/models/CashRegister";
 import { CashRegisterMovements } from "../src/models/CashRegisterMovement";
 import { CashRegisterCompare } from "../src/models/CashRegisterCompare";
@@ -136,6 +137,22 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         assert.equal(await withdraw(cash._id, 10), 200);
     });
 
+    it("o saldo é somado em centavos: 0,70 + 0,10 permite sacar 0,80", async () => {
+        const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 0.7 });
+        assert.equal(await withdraw(cash._id, 0.1, "supply"), 200);
+        assert.equal(await withdraw(cash._id, 0.81), 400);
+        assert.equal(await withdraw(cash._id, 0.8), 200);
+    });
+
+    it("a recusa da sangria informa o saldo em reais", async () => {
+        const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 1234.5 });
+        let message = "";
+        const res: any = { status: () => res, json: () => {} };
+        await controller.onUpdateData({ params: { id: String(cash._id) }, body: { value: 2000, description: "teste", type: "withdraw" } } as any,
+            res, (e: any) => { message = e?.response?.message ?? ""; });
+        assert.match(message.replace(/\u00a0/g, " "), /\(R\$ 1\.234,50\)/);
+    });
+
     it("sangrias simultâneas não ultrapassam o saldo", async () => {
         const cash = await CashRegister.create({ storeCode: id(), created_by: id(), openValue: 100 });
         const statuses = await Promise.all([1, 2, 3, 4].map(() => withdraw(cash._id, 60)));
@@ -155,6 +172,49 @@ describe("atomicidade (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL p
         mock.restoreAll();
         assert.equal(await run("onDeleteData", req), 200);
         assert.equal(await CashRegisterCompare.countDocuments(), 1);
+    });
+
+    /** Caixa com abertura 100, dinheiro 300, Pix 500 e sangria 270: 130 na gaveta. */
+    const countedCash = async (extra: object) => {
+        const store = id();
+        const cash = await CashRegister.create({ storeCode: store, created_by: id(), openValue: 100 });
+        const money = await PaymentMethods.create({ created_by: id(), storeCode: store, description: "Dinheiro", isCash: true });
+        const pix = await PaymentMethods.create({ created_by: id(), storeCode: store, description: "Pix" });
+        await Payments.create([
+            { storeCode: store, cashRegisterId: cash._id, method: money._id, total: 300 },
+            { storeCode: store, cashRegisterId: cash._id, method: pix._id, total: 500 },
+        ]);
+        assert.equal(await withdraw(cash._id, 270), 200);
+        const body = {
+            cashId: String(cash._id), ...extra,
+            valuesByMethod: [{ methodId: String(money._id), total: 120 }, { methodId: String(pix._id), total: 500 }],
+        };
+        assert.equal(await run("onDeleteData", { params: { id: String(cash._id) }, body }), 200);
+
+        let detail: any;
+        const res: any = { status: () => res, json: (value: unknown) => { detail = JSON.parse(JSON.stringify(value)); } };
+        await controller.detail({ params: { id: String(cash._id) } } as any, res, (e) => { throw e; });
+        const printed = await container.resolve(SpoolHandler).prepareCashRegisterData({ cashRegisterId: cash._id } as any);
+        return {
+            values: detail.dados.cashRegisterCompare[0].valuesByMethod,
+            paper: Buffer.from(printed.buffer!, "base64").toString("latin1").replace(/\xa0/g, " "),
+        };
+    };
+
+    it("o fechamento grava o esperado: saldo da gaveta no dinheiro e recebimentos nas outras formas", async () => {
+        const { values, paper } = await countedCash({ cashCounted: true });
+        assert.deepEqual(values.map((v: any) => [v.methodData.description, v.methodData.isCash ?? false, v.expected, v.total]), [
+            ["Dinheiro", true, 130, 120],
+            ["Pix", false, 500, 500],
+        ]);
+        assert.match(paper, /Dinheiro na gaveta[\s\S]*Esperado: \D*130,00[\s\S]*Informado: \D*120,00[\s\S]*Faltam: \D*10,00[\s\S]*Pix[\s\S]*Confere/);
+    });
+
+    it("fechamento de app anterior, que não conta a gaveta, não gera diferença", async () => {
+        const { values, paper } = await countedCash({});
+        assert.ok(values.every((v: any) => v.expected === undefined));
+        assert.doesNotMatch(paper, /Esperado|Faltam|Sobram/);
+        assert.match(paper, /Dinheiro: \D*120,00/);
     });
 
     const onTheWay = async (openCash = true) => {

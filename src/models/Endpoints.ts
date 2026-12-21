@@ -27,6 +27,8 @@ export default class Endpoints {
     static reports = '/reports';
     static quantSales = `${this.reports}/quantify_sales`;
     static quantSalesByProduct = `${this.reports}/quantify_sales_by_product`;
+    static salesByProducts = `${this.reports}/sales_by_products`;
+    static salesBySellers = `${this.reports}/sales_by_sellers`;
     static bakery = '/bakery';
     static bakery_ingredients = `${this.bakery}/ingredients`
     static bakery_recipes = `${this.bakery}/recipes`;

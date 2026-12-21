@@ -25,9 +25,10 @@ import { refundPayments } from "../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../utils/transaction";
 import { ClientSession } from "mongoose";
 import { Payments } from "../models/Payments";
+import { PaymentMethods } from "../models/PaymentMethods";
 import { CashRegister } from "../models/CashRegister";
 import ApiResponse from "../models/base/ApiResponse";
-import { assertDeliveryTransition, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
+import { assertDeliveryTransition, DELIVERY_DUPLICATE_WINDOW_MS, DELIVERY_PENDING_EXPIRATION_MS, TERMINAL_DELIVERY_STATUS } from "../domain/handlers/orders/deliveryTransitions";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -75,6 +76,9 @@ export default class MongoOrderRepository implements IOrderRepository {
         
         if (data.status)
             assertDeliveryTransition(deliveryOrder.status, data.status);
+
+        if (data.denialReason && data.status !== OrderStatus.denied)
+            throw new BadRequestError("O motivo só pode ser informado ao recusar o pedido.");
         
         if (data.status === OrderStatus.finished && !deliveryOrder?.orderId)
             throw new BadRequestError("Pedido não pode ser finalizado, verifique se o pedido foi aceito.");
@@ -90,7 +94,8 @@ export default class MongoOrderRepository implements IOrderRepository {
         const update = <Partial<{
             orderId: object,
             status: OrderStatus,
-            client: IClientBasicInfo
+            client: IClientBasicInfo,
+            denialReason: string
         }>>{};
         
         if (data.client) update.client = data.client;
@@ -98,6 +103,8 @@ export default class MongoOrderRepository implements IOrderRepository {
         if (data.orderId) update.orderId = new ObjectId(data.orderId.toString());
         
         if (data.status) update.status = data.status;
+
+        if (data.denialReason) update.denialReason = data.denialReason;
         
         // A condição de status é repetida na gravação: outra requisição pode ter encerrado o pedido
         const filter = {
@@ -173,12 +180,35 @@ export default class MongoOrderRepository implements IOrderRepository {
         // O bairro vem do cadastro da loja, não do texto digitado pelo cliente
         order.client = { ...order.client, district: deliveryDiscrict.description };
 
+        // Barra o envio em duplicidade (duplo clique, reenvio) sem impedir um novo pedido minutos depois
+        const duplicated = await DeliveryOrders.exists({
+            storeCode: new ObjectId(order.storeCode.toString()),
+            "client.phoneNumber": order.client.phoneNumber,
+            status: OrderStatus.pending,
+            createdAt: { $gte: new Date(Date.now() - DELIVERY_DUPLICATE_WINDOW_MS) }
+        });
+
+        if (duplicated)
+            throw new BadRequestError("Já recebemos um pedido com este telefone. Aguarde a confirmação da loja.");
+
         await applyCatalogPrices(order.storeCode.toString(), order.products, OrderType.delivery);
 
         // O cliente acompanha o pedido com este código; o ID sozinho não dá acesso aos dados pessoais
         order.trackingToken = randomBytes(18).toString("base64url");
         
-        return DeliveryOrders.create(order);
+        const delivery = new DeliveryOrders(order);
+
+        if (order.changeFor !== undefined) {
+            const isCash = await PaymentMethods.exists({ _id: String(order.paymentMethod), storeCode: order.storeCode.toString(), isCash: true, deleted: null });
+
+            if (!isCash)
+                throw new BadRequestError("Troco só se aplica ao pagamento em dinheiro.");
+
+            if (order.changeFor < (delivery.subTotal ?? 0))
+                throw new BadRequestError("O valor para troco deve ser maior ou igual ao total do pedido.");
+        }
+
+        return delivery.save();
     }
 
     async expireDeliveryOrders(storeCode: string, id?: string, now: Date = new Date()): Promise<IDeliveryOrder[]> {
@@ -230,6 +260,15 @@ export default class MongoOrderRepository implements IOrderRepository {
         return data;
     }
 
+    forSummary(filter: object): Promise<Array<IOrder>> {
+        // Só o necessário para o subTotal (virtual) e o status
+        return Orders.find(filter, { status: 1, products: 1, discount: 1, deliveryTax: 1 });
+    }
+
+    async orderNumberOf(orderId: string): Promise<number | undefined> {
+        return (await Orders.findById(orderId, { pedidosId: 1 }))?.pedidosId;
+    }
+
     getDeliveryOrders = async (storeCode: string, query: Partial<ISearchDeliveryOrder>): Promise<IDeliveryOrderAggregated[]> => {
         const search = <{
             storeCode?: object,
@@ -278,6 +317,16 @@ export default class MongoOrderRepository implements IOrderRepository {
             {
                 $match: search
             },
+            // Número do pedido real (criado no aceite); pendentes ainda não têm
+            {
+                $lookup: {
+                    from: Orders.collection.name,
+                    localField: 'orderId',
+                    foreignField: '_id',
+                    pipeline: [{ $project: { pedidosId: 1 } }],
+                    as: 'realOrder'
+                }
+            },
             {
                 $group: {
                     '_id': '$status',
@@ -297,6 +346,10 @@ export default class MongoOrderRepository implements IOrderRepository {
                             'orderId': "$orderId",
                             'storeCode': "$storeCode",
                             'observation': "$observation",
+                            // Sem ele, o modelo preenche o padrão (pending) em todo pedido da lista
+                            'status': "$status",
+                            'changeFor': "$changeFor",
+                            'pedidosId': { '$first': '$realOrder.pedidosId' },
                         }
                     }
                 }
@@ -328,6 +381,9 @@ export default class MongoOrderRepository implements IOrderRepository {
 
         const deliveryOrders = await DeliveryOrders.aggregate<IDeliveryOrderAggregated>(aggregation);
 
+        // O documento do modelo descarta o que não é do schema (o número vem do pedido real)
+        const numbers = new Map(deliveryOrders.flatMap((group) => group.orders.map((order: any) => [String(order._id), order.pedidosId as number | undefined])));
+
         const data = deliveryOrders.map(group => ({
             ...group,
             orders: group.orders.map((order) => new DeliveryOrders(order))
@@ -344,7 +400,8 @@ export default class MongoOrderRepository implements IOrderRepository {
                 statusFilter.quantity = e.quantity;
                 statusFilter.totalDeliveryTax = e.totalDeliveryTax;
                 statusFilter.totalValue = e.totalValue;
-                statusFilter.orders = DeliveryOrderDto.toList(e.orders);
+                statusFilter.orders = DeliveryOrderDto.toSummaryList(e.orders)
+                    .map((dto) => Object.assign(dto, { pedidosId: numbers.get(String(dto._id)) }));
             }
         })
 
@@ -470,8 +527,10 @@ export default class MongoOrderRepository implements IOrderRepository {
     }
 
     findAll(query: Partial<IOrderSearchQuery>): Promise<Array<IOrder>> {
-
+        // Vendedor e forma de pagamento na linha do histórico: só o nome de cada um
         return Orders.find(query)
+            .populate(popuUser, "username")
+            .populate("paymentMethodDetail", "description")
     }
 
     async findOne(id: string): Promise<IOrder> {

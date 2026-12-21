@@ -132,11 +132,45 @@ describe("taxa de serviço da conta", () => {
 });
 
 describe("recibo", () => {
-    it("mostra o desconto em reais, não a fração", () => {
-        const order: any = { pedidosId: 1, products: [], client: {}, totalProduct: 200, totalTip: 0, discount: 0.1, subTotal: 180 };
-        const text = Buffer.from(new SpoolHandler({} as any).genererateReceipt(order), "base64").toString("latin1");
-        // o valor pode quebrar de linha dentro da coluna
-        assert.match(text, /- R\$\s+20,00/);
+    // Texto de cada linha do papel, sem os comandos da impressora
+    const lines = (order: any) =>
+        Buffer.from(new SpoolHandler({} as any).genererateReceipt(order), "base64").toString("latin1")
+            .replace(/\x1d\(k[\s\S]*$/, "").replace(/\x1b@/g, "").replace(/\x1b[\s\S]{2}|\x1c[\s\S]/g, "")
+            .replace(/\xff/g, " ").split(/\r?\n\r?/);
+
+    /// A linha começa com a descrição e termina no valor, na borda direita da bobina.
+    const row = (printed: string[], label: string, value: string) =>
+        assert.ok(printed.some((l) => l.length === 32 && l.startsWith(label) && l.endsWith(value)), `${label} ${value}\n${printed.join("\n")}`);
+
+    it("mostra o desconto em reais, não a fração, na mesma linha", () => {
+        const printed = lines({ pedidosId: 1, products: [], client: {}, totalProduct: 200, totalTip: 0, discount: 0.1, subTotal: 180 });
+        row(printed, "Desc. aplicado", "- R$ 20,00");
+        row(printed, "TOTAL", "R$ 180,00");
+    });
+
+    it("valores de milhar, itens e complementos não quebram e ficam alinhados à direita", () => {
+        const printed = lines({
+            pedidosId: 1, client: {}, totalProduct: 24691.2, totalTip: 0, discount: 0.5, subTotal: 12345.6,
+            products: [{ category: "Pratos", orderDescription: "Bandeja", quantity: 2, unitPrice: 12000, totalProduct: 24691.2,
+                addOnes: [{ name: "Manga", quantity: 2, price: 2.5 }, { name: "Amendoim", quantity: 1, price: 4.88 }, { name: "Sem sal", quantity: 1, price: 0 }] }],
+        });
+        row(printed, "2x R$ 12.000,00", "R$ 24.000,00");
+        row(printed, "+ Manga (2x)", "R$ 2,50");
+        row(printed, "+ Amendoim (1x)", "R$ 4,88");
+        row(printed, "Subtotal", "R$ 24.691,20");
+        row(printed, "Desc. aplicado", "- R$ 12.345,60");
+        row(printed, "TOTAL", "R$ 12.345,60");
+        assert.ok(printed.includes("+ Sem sal"));
+        for (const line of printed) assert.ok(line.trimEnd().length <= 32, line);
+    });
+
+    it("no delivery mostra a taxa de entrega, que compõe o total", () => {
+        const print = (deliveryTax?: number) => {
+            const order: any = { pedidosId: 1, products: [], client: {}, totalProduct: 12, totalTip: 0, discount: 0, subTotal: 12 + (deliveryTax ?? 0), deliveryTax };
+            return Buffer.from(new SpoolHandler({} as any).genererateReceipt(order), "base64").toString("latin1");
+        };
+        assert.match(print(12), /Tx\. entrega\s+R\$.12,00/);
+        assert.doesNotMatch(print(), /Tx\. entrega/);
     });
 
     it("mostra o operador, ou Sistema quando o pedido é do cliente", () => {

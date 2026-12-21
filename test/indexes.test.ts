@@ -20,6 +20,7 @@ const queries: Array<[string, mongoose.Model<any>, object]> = [
     ["pagamentos da loja no período", Payments, { storeCode: id, createdAt: period }],
     ["pagamentos da conta", Payments, { accountId: id }],
     ["pagamentos do caixa", Payments, { cashRegisterId: id }],
+    ["pagamentos do pedido (estorno)", Payments, { orderId: id, refunded: { $ne: true } }],
     ["contas abertas da loja", Accounts, { storeCode: id, status: "open", deleted_id: { $eq: null } }],
     ["caixas da loja", CashRegister, { storeCode: id, openAt: period }],
     ["movimentos do caixa", CashRegisterMovements, { cashRegisterId: id }],
