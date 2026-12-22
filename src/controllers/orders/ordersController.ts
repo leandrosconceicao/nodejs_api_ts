@@ -186,21 +186,6 @@ export default class OrdersController {
         }
     }
 
-    changeSeller = async (req: Request, res: Response, next: NextFunction) => {
-        try {
-            const id = idValidation.parse(req.params.id);
-            
-            const body = z.object({
-                userTo: idValidation
-            }).parse(req.body);
-
-            const process = await this.orderRepository.changeSeller(id, body.userTo, req.autenticatedUser?.id);
-
-            return ApiResponse.success(process).send(res);
-        } catch (e) {
-            next(e);
-        }
-    }
         
     setPreparation = async (req: Request, res: Response, next: NextFunction) => {
         try {

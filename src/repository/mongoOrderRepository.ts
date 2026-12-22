@@ -4,8 +4,6 @@ import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType } from "../models/Orders";
 import NotFoundError from "../models/errors/NotFound";
 import mongoose from "mongoose";
-import { Users } from "../models/Users";
-import ForbiddenAcessError from "../domain/exceptions/ForbiddenAcessError";
 import IEstablishmentRepository from "../domain/interfaces/IEstablishmentRepository";
 import AccountHandler from "../domain/handlers/orders/accountHandler";
 import FrontDeskHandler from "../domain/handlers/orders/frontDeskHandler";
@@ -558,20 +556,6 @@ export default class MongoOrderRepository implements IOrderRepository {
         }
 
         return order;
-    }
-
-    async changeSeller(orderId : string, userIdTo: string, updatedById: string): Promise<IOrder | null> {
-        const userTo = await Users.findById(userIdTo);
-        if (!userTo) {
-            throw new NotFoundError("Vendedor de destino não existe ou não foi localizado");
-        }
-        if (!userTo.isActive) {
-            throw new ForbiddenAcessError("Vendedor de destino não está ativo")
-        }
-        return Orders.findByIdAndUpdate(orderId, {
-            createdBy: new ObjectId(userIdTo),
-            updated_by: new ObjectId(updatedById)
-        });
     }
 
     async applyDiscount(orderId: string, discount: number, updatedById: string) {
