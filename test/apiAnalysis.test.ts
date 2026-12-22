@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { container } from "tsyringe";
 import IAccountRepository from "../src/domain/interfaces/IAccountRepository";
-import { assertStorePaymentMethod } from "../src/domain/handlers/orders/orderPricing";
+import { applyCatalogPrices, assertStorePaymentMethod } from "../src/domain/handlers/orders/orderPricing";
+import ProductController from "../src/controllers/products/productController";
+import { OrderType } from "../src/models/Orders";
+import { z } from "zod";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
 import { IProductRepository } from "../src/domain/interfaces/IProductRepository";
 import PaymentController from "../src/controllers/payments/paymentController";
@@ -172,6 +175,33 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
         const saved: any = await Payments.findOne().lean();
         const mine: any = await CashRegister.findOne({ created_by: me }).lean();
         assert.deepEqual([String(saved.userCreate), String(saved.userUpdated), String(saved.cashRegisterId)], [String(me), String(me), String(mine._id)]);
+    });
+
+    it("loja excluída não atende: sem dados da loja e sem pedido novo", async () => {
+        const store = await Establishments.create({ name: "Loja", ownerId: "12345678901" } as any);
+        const repo = container.resolve<any>("IEstablishmentRepository");
+        assert.equal((await repo.findOne(String(store._id))).name, "Loja");
+        assert.equal((await repo.findOne(String(store._id).slice(0, 6))).name, "Loja");
+
+        await Establishments.updateOne({ _id: store._id }, { deleted: true });
+        await assert.rejects(repo.findOne(String(store._id)), refusal(404, /não localizado/));
+        await assert.rejects(repo.findOne(String(store._id).slice(0, 6)), refusal(404, /não localizado/));
+        await assert.rejects(applyCatalogPrices(String(store._id), [], OrderType.account), refusal(400, /não localizado/));
+    });
+
+    it("lista pública de produtos exige a loja", async () => {
+        const store = id();
+        await Products.create({ produto: "Coxinha", preco: 5, storeCode: store, category: id() } as any);
+        await Products.create({ produto: "Pastel", preco: 6, storeCode: id(), category: id() } as any);
+        const controller = container.resolve(ProductController);
+        const list = async (query: object) => {
+            const req: any = { query, headers: {} };
+            let failure: any;
+            await controller.findAll(req, {} as any, (e?: unknown) => { failure = e; });
+            return failure ?? (await req.result).map((p: any) => p.produto);
+        };
+        assert.ok((await list({})) instanceof z.ZodError);
+        assert.deepEqual(await list({ storeCode: String(store) }), ["Coxinha"]);
     });
 
     it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {

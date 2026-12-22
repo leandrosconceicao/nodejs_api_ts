@@ -26,7 +26,8 @@ export default class ProductController {
             z.object({
                 id: idValidation.optional(),
                 produto: z.string().optional(),
-                storeCode: idValidation.optional(),
+                // Rota pública: sem a loja, listaria o catálogo de todas
+                storeCode: idValidation,
                 isActive: booleanStringValidation.optional(),
                 categoryId: idValidation.optional(),
             }).transform((val) => {
@@ -42,9 +43,7 @@ export default class ProductController {
                 if (val.isActive) {
                     prod.isActive = val.isActive;
                 }
-                if (val.storeCode) {
-                    prod.storeCode = new ObjectId(val.storeCode);
-                }
+                prod.storeCode = new ObjectId(val.storeCode);
             }).parse(req.query);
 
             if (req.headers.orderby) delete req.headers.orderby;

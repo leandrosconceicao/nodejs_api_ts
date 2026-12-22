@@ -21,7 +21,7 @@ const item = (extra: object = {}) => ({ productId: PRODUCT, productName: "Pizza"
 const addOne = (addOneName: string, name: string) => ({ addOneName, name, quantity: 1, price: 0 });
 
 before(() => {
-    mock.method(Establishments, "findById", async () => ({ tipValue: 0.1 }));
+    mock.method(Establishments, "findOne", async () => ({ tipValue: 0.1 }));
     mock.method(Products, "find", async (filter: any) =>
         catalog.filter((p) => filter._id.$in.includes(p._id) && p.storeCode === filter.storeCode));
     mock.method(AddOnes, "find", async (filter: any) => groups.filter((g) => filter._id.$in.includes(g._id)));

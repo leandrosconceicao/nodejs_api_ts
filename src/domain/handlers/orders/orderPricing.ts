@@ -11,7 +11,7 @@ import { Products } from "../../../models/products/Products";
  */
 export async function applyCatalogPrices(storeCode: string, items: IOrderProduct[], orderType: OrderType): Promise<void> {
     const [store, products] = await Promise.all([
-        Establishments.findById(storeCode),
+        Establishments.findOne({ _id: storeCode, deleted: { $ne: true } }),
         Products.find({ _id: { $in: items.map((item) => item.productId) }, storeCode, isActive: true }),
     ]);
 
