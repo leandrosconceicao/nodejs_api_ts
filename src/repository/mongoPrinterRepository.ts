@@ -19,7 +19,7 @@ var ObjectId = mongoose.Types.ObjectId;
 
 export default class MongoPrinterRepository implements IPrinterRepository {
 
-    async update(address: string, data: Partial<IPrinters>, storeCode?: string): Promise<void> {
+    async update(address: string, data: Partial<IPrinters>, storeCode?: string): Promise<IPrinters> {
         const filter = {
             address: address,
             // Removida e cadastrada de novo, a mesma impressora tem dois registros
@@ -41,7 +41,7 @@ export default class MongoPrinterRepository implements IPrinterRepository {
                 throw new BadRequestError("")
         })
         
-        await Printers.findOneAndUpdate(filter, data)
+        return (await Printers.findOneAndUpdate(filter, data, { new: true }))!
     } 
     
     async findAll(storeCode: string, type?: SpoolType): Promise<IPrinters[]> {
@@ -86,13 +86,13 @@ export default class MongoPrinterRepository implements IPrinterRepository {
         return await Printers.create(printer);
     }
     
-    async delete(id: string): Promise<void> {
+    async delete(id: string): Promise<IPrinters> {
         
         await this.findOne(id);
 
-        await Printers.findByIdAndUpdate(id, {
+        return (await Printers.findByIdAndUpdate(id, {
             deleted: true
-        })
+        }, { new: true }))!
     }
 
 }

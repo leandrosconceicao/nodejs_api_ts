@@ -24,6 +24,7 @@ import { RegexBuilder } from "../src/utils/regexBuilder";
 import { establishmentAttributes, establishmentUpdateValidation } from "../src/models/Establishments";
 import errorCatcher from "../src/middlewares/errorCatcher";
 import { AxiosError } from "axios";
+import CloudService from "../src/utils/cloud/cloudService";
 
 describe("busca por nome", () => {
     it("trata o texto literalmente, sem diferenciar maiúsculas", () => {
@@ -231,5 +232,27 @@ describe("tratamento de erros", () => {
         const answered = new AxiosError("x", "ERR_BAD_REQUEST", undefined, undefined, { status: 400, data: { mensagem: "CEP inválido" } } as any);
         errorCatcher(answered, {} as any, res, () => {});
         assert.equal(status, 400);
+    });
+});
+
+describe("fila de impressão sem a impressora removida", () => {
+    const a = { address: "AA" }, b = { address: "BB" };
+    const queue = {
+        k1: { type: "order", orderId: "1", printers: [a, b] },
+        k2: { type: "order", orderId: "2", printers: [a] },
+        k3: { type: "receipt", orderId: "3", printers: { 1: a } },
+    };
+
+    it("removida: sai de todos os itens e o item sem impressora sai da fila", () => {
+        assert.deepEqual(CloudService.withoutPrinter(queue, "AA", []), { k1: { ...queue.k1, printers: [b] } });
+    });
+
+    it("fila desligada: sai só dos itens daquele tipo", () => {
+        assert.deepEqual(CloudService.withoutPrinter(queue, "AA", ["receipt"]), { k1: { ...queue.k1, printers: [b] }, k3: queue.k3 });
+    });
+
+    it("outra impressora e fila vazia ficam como estão", () => {
+        assert.deepEqual(CloudService.withoutPrinter(queue, "CC", []), queue);
+        assert.equal(CloudService.withoutPrinter(null, "AA", []), null);
     });
 });

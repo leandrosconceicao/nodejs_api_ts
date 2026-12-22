@@ -10,6 +10,7 @@ import { IPrinterSpool } from "../../domain/types/IPrinterSpool";
 import { Message } from "firebase-admin/messaging";
 import { IFirebaseOrder, IOrder, IOrderProduct, OrderType } from "../../models/Orders";
 import IPrinterRepository from "../../domain/interfaces/IPrinterRepository";
+import { IPrinters } from "../../domain/types/IPrinters";
 import NotFoundError from "../../models/errors/NotFound";
 import { ISender } from "../../domain/interfaces/ISender";
 import { IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
@@ -118,6 +119,28 @@ export default class CloudService implements ICloudService {
                 await ref.child(value[0]).remove();
             }
         }
+    }
+
+    async dropPrinterFromSpool(printer: IPrinters): Promise<void> {
+        const keep = printer.deleted ? [] : printer.spools.filter((e) => e.enabled).map((e) => e.type);
+        await this.storeRef(printer.storeCode.toString()).child(SPOOL_PATH)
+            .transaction((items) => CloudService.withoutPrinter(items, printer.address, keep));
+    }
+
+    /**
+     * Fila sem a impressora nos itens de tipo fora de `keep`; o item sem impressoras sai da fila.
+     * Sem isso o item fica no Firebase e sai se a impressora voltar a ser usada.
+     */
+    static withoutPrinter(items: Record<string, any> | null, address: string, keep: string[]) {
+        if (!items) return items;
+        const result: Record<string, any> = {};
+        for (const [key, item] of Object.entries(items)) {
+            // O Firebase devolve como mapa as listas com índices faltando
+            const printers: any[] = Object.values(item?.printers ?? {}).filter(Boolean);
+            const remaining = keep.includes(item?.type) ? printers : printers.filter((e) => e.address !== address);
+            if (remaining.length) result[key] = remaining.length === printers.length ? item : { ...item, printers: remaining };
+        }
+        return result;
     }
 
     async pushSpoolData(spool: IPrinterSpool): Promise<IPrinterSpool> {
