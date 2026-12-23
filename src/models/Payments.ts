@@ -21,6 +21,7 @@ interface IPayment {
     accountId?: mongoose.Types.ObjectId,
     cashRegisterId: mongoose.Types.ObjectId,
     userCreate: mongoose.Types.ObjectId,
+    method: mongoose.Types.ObjectId,
     total: number,
     taxes: number,
     refunded: boolean,

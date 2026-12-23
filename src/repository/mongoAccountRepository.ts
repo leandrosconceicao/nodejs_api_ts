@@ -10,7 +10,6 @@ import BadRequestError from "../models/errors/BadRequest";
 
 const populateCreated = "created_by";
 const round = (value: number) => parseFloat(value.toFixed(2));
-const populateEstablish = ["-establishments", "-pass"];
 
 @injectable()
 @registry([
@@ -30,7 +29,7 @@ export default class MongoAccountRepository implements IAccountRepository {
     }
 
     async accountIsOpen(id: string): Promise<boolean> {
-        return (await Accounts.findById(id, {status: -1}))?.status === "open"
+        return !!(await Accounts.exists({ _id: id, status: "open", deleted_id: null }))
     }
 
     async isClosed(id: string): Promise<boolean> {
@@ -51,7 +50,7 @@ export default class MongoAccountRepository implements IAccountRepository {
                 $in: query.status
             }
         }
-        return Accounts.find(query).populate(populateCreated, populateEstablish);
+        return Accounts.find(query).populate(populateCreated, "username");
     }
     
     async delete(id: string): Promise<IAccount> {
@@ -129,9 +128,10 @@ export default class MongoAccountRepository implements IAccountRepository {
                 products: e.products,
             }),
             payments: pays.map((el) => <IReceiptPayments> {
+                _id: el._id,
                 total: el.total,
                 description: el.methodData?.description,
-                method: el._id
+                method: el.method
             }),
             allProductsHasTipValue: ords.every((order) => order.products.every((product) => (product.tipValue ?? 0.0) > 0))
         };

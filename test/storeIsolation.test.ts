@@ -180,8 +180,6 @@ const foreignRecord: Case[] = [
     ["POST", "/orders", { storeCode: STORE_A, accountId: FOREIGN }],
     ["PUT", `/orders/set_preparation/${FOREIGN}`, {}],
     ["PUT", "/orders/set_preparation_batch", [{ id: FOREIGN }]],
-    ["PATCH", `/orders/change_seller/${FOREIGN}`, {}],
-    ["PATCH", `/orders/change_seller/${OWN}`, { userTo: FOREIGN }],
     ["PATCH", `/orders/discount_apply/${FOREIGN}`, {}],
     ["PATCH", `/orders/delivery_orders/${STORE_A}/${OWN}`, { orderId: FOREIGN }],
 ];

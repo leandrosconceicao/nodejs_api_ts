@@ -29,7 +29,7 @@ const productSchema = new mongoose.Schema({
     required: [true, "Parametro (produto) é obrigatório"],
   },
   descricao: { type: String },
-  preparacao: {Boolean},
+  preparacao: { type: Boolean },
   storeCode: {type: ObjectId, ref: "establishments", required: [true, "Parametro (storeCode) é obrigatório"] },
   addOnes: {
     type: [

@@ -153,7 +153,7 @@ describe("fluxo do delivery (MongoDB)", { skip: url ? false : "defina MONGO_TEST
                 deliveryDistricts: [{ _id: district, description: "Centro", value: 7 }],
             };
             Object.assign(repository(), { establishmentRepository: { findOne: async () => fake } });
-            mock.method(Establishments, "findById", async () => ({ tipValue: 0 }));
+            mock.method(Establishments, "findOne", async () => ({ tipValue: 0 }));
             mock.method(Products, "find", async () => [{ _id: product, storeCode: store, preco: 40, addOnes: [] }]);
             mock.method(AddOnes, "find", async () => []);
             // a consulta de dinheiro (isCash) só acerta quando a forma é de dinheiro

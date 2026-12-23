@@ -40,6 +40,8 @@ const orderSchema = new mongoose.Schema({
     }
   },
   updated_by: { type: ObjectId, ref: "users"},
+  // Quem aplicou (ou retirou) o desconto por último; updated_by muda a cada alteração do pedido
+  discountBy: { type: ObjectId, ref: "users"},
   orderType: {
     type: String,
     default: 'frontDesk',
@@ -271,6 +273,7 @@ interface IOrder {
   client?: IClientBasicInfo,
   createdBy?: string | MongoId,
   updatedBy?: string | MongoId,
+  discountBy?: string | MongoId,
   storeCode: string | MongoId,
   paymentMethod: string | MongoId,
   paymentMethodDetail?: { _id?: string | MongoId, description?: string },

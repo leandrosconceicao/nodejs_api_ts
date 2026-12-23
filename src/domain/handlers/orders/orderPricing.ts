@@ -11,7 +11,7 @@ import { Products } from "../../../models/products/Products";
  */
 export async function applyCatalogPrices(storeCode: string, items: IOrderProduct[], orderType: OrderType): Promise<void> {
     const [store, products] = await Promise.all([
-        Establishments.findById(storeCode),
+        Establishments.findOne({ _id: storeCode, deleted: { $ne: true } }),
         Products.find({ _id: { $in: items.map((item) => item.productId) }, storeCode, isActive: true }),
     ]);
 
@@ -57,6 +57,6 @@ export async function applyCatalogPrices(storeCode: string, items: IOrderProduct
 export async function assertStorePaymentMethod(storeCode: string, paymentMethod?: unknown): Promise<void> {
     if (!paymentMethod) return;
 
-    if (!await PaymentMethods.exists({ _id: String(paymentMethod), storeCode, deleted: null }))
-        throw new BadRequestError("Forma de pagamento inválida ou não localizada");
+    if (!await PaymentMethods.exists({ _id: String(paymentMethod), storeCode, deleted: null, enabled: { $ne: false } }))
+        throw new BadRequestError("Forma de pagamento desativada ou não localizada");
 }

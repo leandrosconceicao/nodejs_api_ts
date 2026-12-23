@@ -36,8 +36,8 @@ export default class PaymentMethodsController implements BaseController {
         try {
             const id = idValidation.parse(req.params.id);
             const query = await PaymentMethods.findById(id)
-                .populate("storeData", ['-ownerId'])
-                .populate("createdByData", ["-establishments", "-pass"])
+                .populate("storeData", ["-ownerId", "-pixKey", "-telegramChatId"])
+                .populate("createdByData", "username")
             if (!query) {
                 throw new NotFoundError();
             }
