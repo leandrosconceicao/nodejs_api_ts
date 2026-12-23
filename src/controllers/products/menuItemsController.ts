@@ -19,6 +19,8 @@ export default class MenuItemsController {
         try {
             const storeCode = idValidation.parse(req.params.storeCode);
 
+            await this.establishmentRepository.findOne(storeCode);
+
             const data = await this.categoryRepository.getMenuItems(storeCode);
             
             return ApiResponse.success(data).send(res);

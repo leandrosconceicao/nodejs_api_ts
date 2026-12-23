@@ -13,7 +13,6 @@ export default interface IOrderRepository {
 
     setPreparationBatch(updateById: string, orders: {id: string, isReady: boolean}[]) : Promise<{order: IOrder | null, isReady: boolean}[]>
 
-    changeSeller(orderId: string, userIdTo: string, updatedById: string) : Promise<IOrder | null>;
 
     applyDiscount(orderId: string, discount: number, updatedById: string) : Promise<IOrder | null>;
 

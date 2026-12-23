@@ -173,6 +173,7 @@ export default class MongoEstablishmentRespository implements IEstablishmentRepo
 
         if (id.length === 6) {
             establishment = await Establishments.findOne({
+                deleted: { $ne: true },
                 $expr: { 
                     $regexMatch: { 
                         input: { 
@@ -183,7 +184,8 @@ export default class MongoEstablishmentRespository implements IEstablishmentRepo
                 }
             }).populate("deliveryDistricts").lean();
         } else {
-            establishment = await Establishments.findById(id).populate("deliveryDistricts").lean();
+            // Loja excluída não atende mais: pedidos, cardápio e parâmetros recebem 404
+            establishment = await Establishments.findOne({ _id: id, deleted: { $ne: true } }).populate("deliveryDistricts").lean();
         }
 
 

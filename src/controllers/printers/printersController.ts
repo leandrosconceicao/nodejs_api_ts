@@ -7,11 +7,14 @@ import { idValidation, macAddressValidation } from "../../utils/defaultValidatio
 import { z } from "zod";
 import { SpoolType } from "../../domain/types/IPrinterSpool";
 import { scopedStore } from "../../domain/policies/storePolicy";
+import ICloudService from "../../domain/interfaces/ICloudService";
+import fireAndReport from "../../utils/fireAndReport";
 
 @autoInjectable()
 export default class PrintersController {
     constructor(
-        @inject("IPrinterRepository") private readonly repository: IPrinterRepository
+        @inject("IPrinterRepository") private readonly repository: IPrinterRepository,
+        @inject("ICloudService") private readonly cloudService: ICloudService
     ) {}
 
     findAll = async (req: Request, res: Response, next: NextFunction) => {
@@ -66,7 +69,8 @@ export default class PrintersController {
         try {
             const id = idValidation.parse(req.params.id);
 
-            await this.repository.delete(id);
+            const printer = await this.repository.delete(id);
+            fireAndReport(this.cloudService.dropPrinterFromSpool(printer));
 
             return ApiResponse.success().send(res);
         } catch (e) {
@@ -107,7 +111,8 @@ export default class PrintersController {
             // O superusuário informa a loja: a mesma impressora pode estar em mais de uma
             const { storeCode } = z.object({ storeCode: idValidation.optional() }).parse(req.body);
 
-            await this.repository.update(address, data, scopedStore(req.autenticatedUser!, storeCode));
+            const printer = await this.repository.update(address, data, scopedStore(req.autenticatedUser!, storeCode));
+            fireAndReport(this.cloudService.dropPrinterFromSpool(printer));
 
             return ApiResponse.success().send(res);
         } catch (e) {

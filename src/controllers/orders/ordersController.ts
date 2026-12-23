@@ -30,8 +30,6 @@ const popuAccId = "accountDetail";
 const popuPayment = "-payments";
 const popuOrders = "-orders";
 const popuUser = "userCreate";
-const popuEstablish = "-establishments";
-const popuPass = "-pass";
 
 /**
  * Quantidade, vendido e ticket médio (sem cancelados) e cancelados: a mesma conta do resumo do app.
@@ -188,21 +186,6 @@ export default class OrdersController {
         }
     }
 
-    changeSeller = async (req: Request, res: Response, next: NextFunction) => {
-        try {
-            const id = idValidation.parse(req.params.id);
-            
-            const body = z.object({
-                userTo: idValidation
-            }).parse(req.body);
-
-            const process = await this.orderRepository.changeSeller(id, body.userTo, req.autenticatedUser?.id);
-
-            return ApiResponse.success(process).send(res);
-        } catch (e) {
-            next(e);
-        }
-    }
         
     setPreparation = async (req: Request, res: Response, next: NextFunction) => {
         try {
@@ -257,7 +240,7 @@ export default class OrdersController {
         })
             .populate(populateClient)
             .populate(popuAccId, [popuPayment, popuOrders])
-            .populate(popuUser, [popuEstablish, popuPass]);
+            .populate(popuUser, "username");
         return data;
     }
 

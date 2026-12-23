@@ -7,12 +7,14 @@ import { getOpenCashRegister } from "./cashRegisterController";
 import { idValidation } from "../../utils/defaultValidations";
 import z from "zod";
 import { Accounts } from "../../models/Accounts";
+import { assertStorePaymentMethod } from "../../domain/handlers/orders/orderPricing";
 import { refundPayments } from "../../domain/handlers/payments/refundPayments";
 import { inTransaction } from "../../utils/transaction";
 var ObjectId = mongoose.Types.ObjectId;
 
 const populateUser = "userCreateDetail";
-const populateEstablish = ["-establishments", "-pass"]
+// Só o nome de quem lançou: a resposta não leva e-mail nem token de aviso
+const userFields = "username";
 
 export default class PaymentController {
     
@@ -24,8 +26,6 @@ export default class PaymentController {
                 storeCode: storeCode,
                 accountId: accountId
             })
-            // .populate("userCreateDetail", populateEstablish)
-            // .populate("userUpdatedDetail", populateEstablish)
             .populate("methodData");
             return ApiResponse.success(payments).send(res);
         } catch (e) {
@@ -35,8 +35,7 @@ export default class PaymentController {
     static async findAll(req: Request, res: Response, next: NextFunction) {
         try {
             const query = PAYMENT_SEARCH_VALIDATION.parse(req.query);
-            req.result = Payments.find(query)
-                // .populate(populateUser, populateEstablish);
+            req.result = Payments.find(query);
             next();
         } catch (e) {
             next(e);
@@ -47,7 +46,7 @@ export default class PaymentController {
         try {
             const id = idValidation.parse(req.params.id);
             const payment = await Payments.findById(id)
-                .populate(populateUser, populateEstablish)
+                .populate(populateUser, userFields)
                 .populate("methodData");
             if (!payment) {
                 throw new NotFoundError("Pagamento não localizado");
@@ -60,13 +59,16 @@ export default class PaymentController {
 
     static async add(req: Request, res: Response, next: NextFunction) {
         try {
+            // Quem lança é o usuário autenticado, não o informado no corpo
+            req.body.userCreate = req.autenticatedUser!.id;
+            req.body.userUpdated = req.autenticatedUser!.id;
             const cashOpened = await getOpenCashRegister(req.body.userCreate);
             if (!cashOpened) {
                 throw ApiResponse.badRequest("Usuário não possui caixa aberto para realizar lançamentos")
             }
             req.body.cashRegisterId = cashOpened._id.toString();
             const newPayment = await PaymentController.savePayment(req.body);
-            const parsePayment = await newPayment.populate(populateUser, populateEstablish);
+            const parsePayment = await newPayment.populate(populateUser, userFields);
             return ApiResponse.success(parsePayment).send(res);
         } catch (e) {
             next(e);
@@ -116,7 +118,7 @@ export default class PaymentController {
         const data = paymentValidation.parse(value)
         if (data.accountId) {
             const account = await Accounts.findById(data.accountId);
-            if (!account) {
+            if (!account || account.deleted_id) {
                 throw new NotFoundError("Conta não localizada");
             }
             if (account.status === "closed") {
@@ -132,6 +134,7 @@ export default class PaymentController {
         //     });
         //     return payment;
         // }
+        await assertStorePaymentMethod(data.storeCode, data.method);
         const newPayment = new Payments(data);
         const process = await newPayment.save();
         return process;
@@ -141,7 +144,7 @@ export default class PaymentController {
         const data = await Payments.find({
             accountId: new ObjectId(accountId)
         })
-        .populate(populateUser, populateEstablish)
+        .populate(populateUser, userFields)
         .populate("value.methodData");
         return data;
     }

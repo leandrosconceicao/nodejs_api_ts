@@ -2,6 +2,7 @@ import { IEstablishments } from "../../models/Establishments";
 import { IOrder } from "../../models/Orders";
 import { IDeliveryOrder } from "../types/IDeliveryOrder";
 import { IPrinterSpool } from "../types/IPrinterSpool";
+import { IPrinters } from "../types/IPrinters";
 
 export interface INotification {
     token: string, 
@@ -23,6 +24,9 @@ export default interface ICloudService {
     pushSpoolData(order: IPrinterSpool) : Promise<IPrinterSpool>;
 
     removeSpoolData(storeCode: string, id: string) : Promise<void>;
+
+    /** Tira a impressora dos itens da fila cujo tipo ela não imprime mais (removida: todos). */
+    dropPrinterFromSpool(printer: IPrinters) : Promise<void>;
 
     findSpoolData(storeCode: string) : Promise<Array<IPrinterSpool>>;
 

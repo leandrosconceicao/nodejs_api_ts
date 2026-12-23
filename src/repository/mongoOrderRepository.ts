@@ -4,8 +4,6 @@ import IOrderRepository from "../domain/interfaces/IOrderRepository";
 import { IOrder, IOrderSearchQuery, Orders, OrderStatus, OrderType } from "../models/Orders";
 import NotFoundError from "../models/errors/NotFound";
 import mongoose from "mongoose";
-import { Users } from "../models/Users";
-import ForbiddenAcessError from "../domain/exceptions/ForbiddenAcessError";
 import IEstablishmentRepository from "../domain/interfaces/IEstablishmentRepository";
 import AccountHandler from "../domain/handlers/orders/accountHandler";
 import FrontDeskHandler from "../domain/handlers/orders/frontDeskHandler";
@@ -37,8 +35,6 @@ const popuAccId = "accountDetail";
 const popuPayment = "-payments";
 const popuOrders = "-orders";
 const popuUser = "userCreate";
-const popuEstablish = "-establishments";
-const popuPass = "-pass";
 
 @injectable()
 @registry([
@@ -420,7 +416,8 @@ export default class MongoOrderRepository implements IOrderRepository {
             throw new NotFoundError("Pedido não localizado");
 
         const updatedOrders = await Promise.all(
-            orders.map((e) => Orders.findByIdAndUpdate(e.id, {
+            // O cancelado fica como está e não impede os demais do lote
+            orders.map((e) => Orders.findOneAndUpdate({ _id: e.id, status: { $ne: OrderStatus.cancelled } }, {
                 status: e.isReady ? "finished": "pending",
                 "products.$[].setupIsFinished": e.isReady,
                 updated_by: new ObjectId(updateById)
@@ -429,13 +426,18 @@ export default class MongoOrderRepository implements IOrderRepository {
             })
             .populate(populateClient)
             .populate(popuAccId, [popuPayment, popuOrders])
-            .populate(popuUser, [popuEstablish, popuPass]))
+            .populate(popuUser, "username"))
         )
 
-        return updatedOrders.map((order) => {
+        const changed = updatedOrders.filter((order) => order !== null);
+
+        if (!changed.length)
+            throw new BadRequestError("Pedido cancelado não pode ter o preparo alterado");
+
+        return changed.map((order) => {
             return {
                 order: order,
-                isReady: orders.find((e) => e.id === order?._id.toString())?.isReady ?? false
+                isReady: orders.find((e) => e.id === order._id.toString())?.isReady ?? false
             }
         });
     }
@@ -494,18 +496,18 @@ export default class MongoOrderRepository implements IOrderRepository {
     }
 
     async setPreparation(id: string, updateById: string, isReady: boolean): Promise<IOrder> {
-        await Orders.findByIdAndUpdate(id, {
+        const { matchedCount } = await Orders.updateOne({ _id: id, status: { $ne: OrderStatus.cancelled } }, {
             status: isReady ? "finished": "pending",
             "products.$[].setupIsFinished": isReady,
             updated_by: new ObjectId(updateById)
-        }, {
-            new: true
-        })
-        .populate(populateClient)
-        .populate(popuAccId, [popuPayment, popuOrders])
-        .populate(popuUser, [popuEstablish, popuPass]).lean();
+        });
 
-        return this.findOne(id)
+        const order = await this.findOne(id);
+
+        if (!matchedCount)
+            throw new BadRequestError("Pedido cancelado não pode ter o preparo alterado");
+
+        return order;
     }
 
     /** Cancela o pedido e estorna os pagamentos dele em uma única transação. */
@@ -536,11 +538,11 @@ export default class MongoOrderRepository implements IOrderRepository {
     async findOne(id: string): Promise<IOrder> {
 
         const order = await Orders.findById(id)
-            .populate("storeCodeDetail", ["-ownerId"])
+            .populate("storeCodeDetail", ["-ownerId", "-pixKey", "-telegramChatId"])
             .populate("paymentMethodDetail")
             .populate("paymentDetail")
             .populate(popuAccId, [popuPayment, popuOrders])
-            .populate(popuUser, [popuEstablish, popuPass]);
+            .populate(popuUser, "username");
 
         if (!order) {
             throw new NotFoundError("Pedido não localizado");
@@ -554,20 +556,6 @@ export default class MongoOrderRepository implements IOrderRepository {
         }
 
         return order;
-    }
-
-    async changeSeller(orderId : string, userIdTo: string, updatedById: string): Promise<IOrder | null> {
-        const userTo = await Users.findById(userIdTo);
-        if (!userTo) {
-            throw new NotFoundError("Vendedor de destino não existe ou não foi localizado");
-        }
-        if (!userTo.isActive) {
-            throw new ForbiddenAcessError("Vendedor de destino não está ativo")
-        }
-        return Orders.findByIdAndUpdate(orderId, {
-            createdBy: new ObjectId(userIdTo),
-            updated_by: new ObjectId(updatedById)
-        });
     }
 
     async applyDiscount(orderId: string, discount: number, updatedById: string) {
@@ -589,7 +577,8 @@ export default class MongoOrderRepository implements IOrderRepository {
             _id: new ObjectId(orderId),
         }, {
             discount: discount,
-            updatedBy: updatedById,
+            discountBy: new ObjectId(updatedById),
+            updated_by: new ObjectId(updatedById),
         }, {
             new: true
         });
@@ -602,7 +591,7 @@ export default class MongoOrderRepository implements IOrderRepository {
         })
         .populate(populateClient)
         .populate(popuAccId, [popuPayment, popuOrders])
-        .populate(popuUser, [popuEstablish, popuPass]);
+        .populate(popuUser, "username");
     }
 
     private getInstance = (data: IOrder, session?: ClientSession) : IOrderHandler => {

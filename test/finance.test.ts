@@ -64,7 +64,9 @@ before(() => {
     });
     mock.method(CashRegisterMovements, "create", async (docs: any[]) => { writes.push(...docs); return docs; });
     mock.method(CashRegisterCompare.prototype, "save", async () => {});
-    mock.method(Establishments, "findById", () => ({ populate: () => ({ lean: async () => ({ maxDiscountAllowed: 0.1 }) }) }));
+    // Atende o repositório (populate/lean) e o cálculo de preço (await direto)
+    const store = { maxDiscountAllowed: 0.1 };
+    mock.method(Establishments, "findOne", () => Object.assign(Promise.resolve(store), { populate: () => ({ lean: async () => store }) }));
 
     const app = express();
     app.use(express.json());

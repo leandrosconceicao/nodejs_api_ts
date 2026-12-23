@@ -1,5 +1,6 @@
 export class RegexBuilder {
     static searchByName(text: string) {
-        return new RegExp(text, "i");
+        // O texto é do usuário: vale literalmente, não como expressão
+        return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
     }
 }

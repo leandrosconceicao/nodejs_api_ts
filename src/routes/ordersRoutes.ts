@@ -8,7 +8,6 @@ import { OrdersMiddleware } from '../middlewares/ordersMiddleware';
 import cronSecretValidation from "../middlewares/cronSecretValidation";
 import { authenticate, adminOnly, optionalAuthenticate } from "../middlewares/auth";
 import { sameStore, ownRecords, fromList } from "../middlewares/storeAccess";
-import { Users } from "../models/Users";
 import { Orders } from "../models/Orders";
 import { restrictCustomerOrder, storeOrderChecks } from "../middlewares/orderAccess";
 import { anonymousOrderLimit, publicReadLimit } from "../middlewares/rateLimits";
@@ -27,7 +26,6 @@ export default express.Router()
     .delete(`${Endpoints.orders}/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.cancelOrder, orderMiddleware.removePreparation, orderMiddleware.cancelDeliveryOrder, orderMiddleware.cancelWithdrawOrder, spoolMiddleware.removePrinterSpool)
     .put(`${Endpoints.orders}/set_preparation/:id`, authenticate, ownRecords(Orders, (req) => req.params.id), orderController.setPreparation, orderMiddleware.updateWithDrawMonitor, orderMiddleware.setOrderOnPreparation)
     .put(`${Endpoints.orders}/set_preparation_batch`, authenticate, ownRecords(Orders, (req) => fromList(req.body, "id")), orderController.setPreparationBatch, orderMiddleware.updateWithDrawMonitorBatch, orderMiddleware.setOrdersOnPreparatioBatch)
-    .patch(`${Endpoints.orders}/change_seller/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), ownRecords(Users, (req) => req.body?.userTo), orderController.changeSeller)
     .patch(`${Endpoints.orders}/discount_apply/:id`, adminOnly, ownRecords(Orders, (req) => req.params.id), orderController.applyOrderDiscount)
     .get(`${Endpoints.orders}/delivery_orders/:storeCode`, authenticate, sameStore((req) => req.params.storeCode), orderController.findAllDeliveryOrders)
     .get(`${Endpoints.orders}/delivery_orders/:storeCode/:id`, publicReadLimit, optionalAuthenticate, orderController.findDeliveryOrderById)
