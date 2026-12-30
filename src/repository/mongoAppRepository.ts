@@ -5,7 +5,8 @@ import Apps from "../models/Apps";
 import compareVersions from "../utils/compareVersions";
 import BadRequestError from "../models/errors/BadRequest";
 import NotFoundError from "../models/errors/NotFound";
-import { deleteApp } from "firebase-admin";
+
+const THIS_APP = "gestor";
 
 @injectable()
 @registry([
@@ -22,7 +23,11 @@ export class MongoAppRepository implements IAppRepository {
 
     async update(id: string, newData: Partial<IApp>): Promise<IApp> {
         
-        await this.findOne(id);
+        const current = await this.findOne(id);
+
+        // A abertura do app procura por este nome: renomeado, ninguém passa dela
+        if (current.appsName === THIS_APP && newData.appsName !== undefined && newData.appsName.trim().toLowerCase() !== THIS_APP)
+            throw new BadRequestError("O aplicativo gestor não pode ser renomeado");
 
         const app = await Apps.findByIdAndUpdate(id, newData, {new: true});
 
@@ -46,6 +51,9 @@ export class MongoAppRepository implements IAppRepository {
 
     async delete(id: string) : Promise<IApp> {
         const app = await this.findOne(id);
+
+        if (app.appsName === THIS_APP)
+            throw new BadRequestError("O aplicativo gestor não pode ser excluído");
 
         const deletedApp = await Apps.findOneAndDelete({
             _id: app.id

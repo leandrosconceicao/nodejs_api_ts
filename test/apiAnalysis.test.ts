@@ -27,6 +27,9 @@ import { RegexBuilder } from "../src/utils/regexBuilder";
 import { establishmentAttributes, establishmentUpdateValidation } from "../src/models/Establishments";
 import errorCatcher from "../src/middlewares/errorCatcher";
 import { AxiosError } from "axios";
+import Apps from "../src/models/Apps";
+import { appUpdateValidation } from "../src/domain/types/IApp";
+import { MongoAppRepository } from "../src/repository/mongoAppRepository";
 import CloudService from "../src/utils/cloud/cloudService";
 
 describe("busca por nome", () => {
@@ -202,6 +205,23 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
         };
         assert.ok((await list({})) instanceof z.ZodError);
         assert.deepEqual(await list({ storeCode: String(store) }), ["Coxinha"]);
+    });
+
+    it("registro do app gestor não é excluído nem renomeado; os outros sim", async () => {
+        await Apps.deleteMany({});
+        const repo = new MongoAppRepository();
+        const gestor: any = await Apps.create({ appsName: "gestor", version: "2.8.0" });
+        const other: any = await Apps.create({ appsName: "outro", version: "1.0.0" });
+
+        await assert.rejects(repo.delete(String(gestor._id)), refusal(400, /excluído/));
+        await assert.rejects(repo.update(String(gestor._id), { appsName: "gestor2" }), refusal(400, /renomeado/));
+        assert.equal((await repo.update(String(gestor._id), { appsName: "Gestor", version: "2.8.1" })).version, "2.8.1");
+        await repo.delete(String(other._id));
+        assert.equal(await Apps.countDocuments(), 1);
+
+        for (const version of ["28.1", "2.8", "v2.8.1", "2.8.1+34"])
+            assert.equal(appUpdateValidation.safeParse({ version }).success, false, version);
+        assert.equal(appUpdateValidation.safeParse({ version: "2.8.1" }).success, true);
     });
 
     it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {
