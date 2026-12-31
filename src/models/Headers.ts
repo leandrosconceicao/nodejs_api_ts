@@ -34,8 +34,9 @@ export default class Headers {
                 limit: Infinity
             }
         }
-        let page = parseInt(this.filters.offset as string) || 0;
-        let limit = parseInt(this.filters.limit as string) || 100;
+        // Sem `offset` a lista vem inteira: o app conta com isso. Paginando, a página tem teto
+        const page = Math.max(parseInt(this.filters.offset as string) || 0, 0);
+        const limit = Math.min(Math.max(parseInt(this.filters.limit as string) || 100, 1), 500);
         return {
             offset: page * limit,
             limit: limit

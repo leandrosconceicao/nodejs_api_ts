@@ -38,7 +38,13 @@ for (const model of [CashRegister, Counters]) {
     fireAndReport(model.init());
 }
 
+app.disable("x-powered-by");
+// Origens abertas de propósito: a sessão vai no cabeçalho, não em cookie, e a web muda de endereço (canais de teste)
 app.use(cors());
+app.use((_req, res, next) => {
+    res.set("X-Content-Type-Options", "nosniff");
+    next();
+});
 app.use(function (req, res, next) {
     if (req.headers['content-type'] && !req.headers['content-type'].includes("multipart")) {
         req.headers['content-type'] = 'application/json';
@@ -54,4 +60,13 @@ app.use(errorCatcher)
 
 const port = process.env.PORT || 80;
 
-app.listen(port)
+// Só atende com o banco conectado; sem ele o processo encerra e a plataforma sobe outro
+db.asPromise()
+    .then(() => {
+        const server = app.listen(port);
+        process.once("SIGTERM", () => server.close(() => db.close().then(() => process.exit(0))));
+    })
+    .catch((error) => {
+        console.error("Não foi possível conectar ao banco", error.message);
+        process.exit(1);
+    });

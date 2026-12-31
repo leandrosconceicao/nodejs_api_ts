@@ -7,16 +7,13 @@ import { IFile } from "../../interfaces/IFile";
 import { idValidation } from "../../../utils/defaultValidations";
 import { z } from "zod";
 import BadRequestError from "../../../models/errors/BadRequest";
-import ICategoryRepository from "../../interfaces/ICategoryRepository";
-import NotFoundError from "../../../models/errors/NotFound";
 
 @autoInjectable()
 export default class ProductHandler implements IProductHandler {
 
     constructor(
         @inject("IProductRepository") private readonly repository : IProductRepository,
-        @inject("ICloudService") private readonly cloudService: ICloudService,
-        @inject("ICategoryRepository") private readonly catRepository : ICategoryRepository
+        @inject("ICloudService") private readonly cloudService: ICloudService
     ) {}   
     
     
@@ -58,14 +55,15 @@ export default class ProductHandler implements IProductHandler {
         
         this.validateIdQuery(storeCode, productId);
 
-        z.object({
+        // Só os campos validados seguem para o $pull
+        const image = z.object({
             filename: z.string().nonempty(),
             link: z.string().nonempty(),
         }).parse(file)
         
-        await this.repository.removeImage(storeCode, productId, file),
+        await this.repository.removeImage(storeCode, productId, image);
 
-        this.cloudService.deleteBucketFile(`${storeCode}/products/${productId}/${file.filename}`)
+        this.cloudService.deleteBucketFile(`${storeCode}/products/${productId}/${image.filename}`)
 
     }
 
@@ -168,24 +166,6 @@ export default class ProductHandler implements IProductHandler {
             .transform((value) => value as ProductBatchUpdate[])
             .parse(products);
 
-        for (let prod of body) {
-            const product = await this.findOne(prod.id);
-
-            if (prod.category) {
-                const category = await this.catRepository.findOne(prod.category);
-                if (!category) {
-                    throw new NotFoundError("Categoria não localizada")
-                }
-            }
-
-            await this.repository.update(product._id?.toString() ?? "", {
-                isActive: prod.isActive,
-                preco: prod.preco,
-                category: prod.category,
-                descricao: prod.descricao,
-                produto: prod.produto,
-                preparacao: prod.preparacao
-            })
-        }
+        await this.repository.batchUpdate(body);
     }
 }

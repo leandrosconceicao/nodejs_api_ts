@@ -169,25 +169,13 @@ export default class MongoEstablishmentRespository implements IEstablishmentRepo
 
     async findOne(id: string): Promise<IEstablishments> {
 
-        let establishment;
+        // Código de 6 caracteres: início do _id. A faixa usa o índice e não aceita o texto como regex
+        const byId = id.length !== 6 ? id
+            : /^[0-9a-f]{6}$/i.test(id) ? { $gte: new ObjectId(id + "0".repeat(18)), $lte: new ObjectId(id + "f".repeat(18)) }
+            : null;
 
-        if (id.length === 6) {
-            establishment = await Establishments.findOne({
-                deleted: { $ne: true },
-                $expr: { 
-                    $regexMatch: { 
-                        input: { 
-                            $toString: '$_id' 
-                        }, 
-                        regex: `^${id}` 
-                    } 
-                }
-            }).populate("deliveryDistricts").lean();
-        } else {
-            // Loja excluída não atende mais: pedidos, cardápio e parâmetros recebem 404
-            establishment = await Establishments.findOne({ _id: id, deleted: { $ne: true } }).populate("deliveryDistricts").lean();
-        }
-
+        // Loja excluída não atende mais: pedidos, cardápio e parâmetros recebem 404
+        const establishment = byId && await Establishments.findOne({ _id: byId, deleted: { $ne: true } }).populate("deliveryDistricts").lean();
 
         if (!establishment)
             throw new NotFoundError("Estabelecimento não localizado");

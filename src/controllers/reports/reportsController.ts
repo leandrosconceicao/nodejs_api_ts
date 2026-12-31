@@ -1,7 +1,6 @@
 import mongoose from "mongoose";
 import {z} from "zod";
-import {IOrder, IOrderProduct, Orders, OrderType} from "../../models/Orders";
-import { Products } from "../../models/products/Products";
+import {Orders, OrderType} from "../../models/Orders";
 import { PeriodQuery, DateQuery } from "../../utils/PeriodQuery";
 import { Request, Response, NextFunction } from "express";
 import ApiResponse from "../../models/base/ApiResponse";
@@ -9,7 +8,6 @@ import NotFoundError from "../../models/errors/NotFound";
 import { idValidation } from "../../utils/defaultValidations";
 import ReportHandler from "../../domain/handlers/reports/reportsHandler";
 import { salesByProducts, salesBySellers } from "../../domain/handlers/reports/salesReports";
-import { IProduct } from "../../domain/types/IProduct";
 
 var ObjectId = mongoose.Types.ObjectId;
 
@@ -29,12 +27,6 @@ const storePeriodValidation = z.object({
     to: z.string().datetime({offset: true}),
     category: idValidation.optional(),
 });
-
-interface IPreparation {
-    order?: string,
-    products?: IOrderProduct[],
-    discount?: number,
-};
 
 export default class ReportsController {
 
@@ -157,136 +149,4 @@ export default class ReportsController {
             next(e);
         }
     }
-
-    static async quantifySalesByProduct(req: Request, res: Response, next: NextFunction) {
-        try {
-            const search: Partial<ReportQuery> = {};
-
-            const query = z.object({
-                storeCode: idValidation,
-                from: z.string().datetime({offset: true}),
-                to: z.string().datetime({offset: true}),
-                saller: idValidation.optional(),
-                type: z.nativeEnum(OrderType).optional(),
-                product: idValidation.or(z.array(idValidation)).optional(),
-                category: idValidation.optional(),
-            })
-            .transform((values) => {
-                search.storeCode = new ObjectId(values.storeCode),
-
-                search.createdAt = new PeriodQuery(values.from, values.to).build(),
-
-                search.status = {
-                    $ne: "cancelled"
-                }
-
-                if (values.saller) {
-                    search.createdBy = new ObjectId(values.saller);
-                }
-
-                if (values.type) {
-                    search.orderType = values.type;
-                }
-
-                return values;
-            })
-            .parse(req.query);
-
-            const prods = await getProducts(query.category, query.product);
-
-            const detailProducts : Array<Partial<{
-                product: string,
-                total: number,
-                quantity: number
-            }>> = [];
-
-            for (let i = 0; i < prods.length; i++) {
-                const prod = prods[i];
-                const value: Partial<{
-                    product: string,
-                    total: number,
-                    quantity: number
-                }> = {}
-
-                value.product = prod.produto;
-
-                search.products = {
-                    $elemMatch: {
-                        productId: new ObjectId(prod._id)
-                    }
-                }
-
-                const orders = await Orders.find(search);
-
-                const data = prepareData(orders, [prod._id?.toString() ?? ""]);
-
-                value.total = getTotal(data);
-
-                value.quantity = getQuantity(data);
-
-                detailProducts.push(value);
-            }
-            ApiResponse.success({
-                totalSale: detailProducts.reduce((a, b) => a + (b.total ?? 0.0), 0.0),
-                details: detailProducts
-            }).send(res);
-
-        } catch (e) {
-            next(e);
-        }
-    }
-}
-
-async function getProducts(categoryId?: string | Array<string>, productId?: string | Array<string>) : Promise<Array<IProduct>> {
-    if (categoryId) {
-        let query;
-        const isList = typeof categoryId === "object";
-        if (isList) {
-            query = {
-                isActive: true,
-                category: {
-                    $in: categoryId.map((e) => new ObjectId(e))
-                }
-            }
-        } else {
-            query = {
-                category: new ObjectId(categoryId),
-                isActive: true
-            }
-        }
-        return Products.find(query, {_id: 1, produto: 1});
-    }
-    return Products.find({_id: productId}, {_id: 1, produto: 1});
-}
-
-function prepareData(orders: Array<IOrder>, products: Array<string>) : Array<IPreparation> {
-    
-    const dt = orders.map((el) => {
-        return <IPreparation>{
-            order: el._id?.toString() ?? "",
-            discount: el.discount,
-            products: el.products.filter((prod: any) => products.includes(prod.productId.toString()))
-        };
-    })
-
-    return dt;
-}
-
-function getTotal(data: Array<IPreparation>): number {
-    return data.reduce((total, value) => {
-        const sub = value.products?.reduce((a, b) => a + (b.subTotal ?? 0.0), 0.0) ?? 0.0;
-        const tot = sub - (sub * (value.discount ?? 0.0))
-        return total + tot;
-    },  
-      0
-    );
-  }
-
-function getQuantity(data: IPreparation[]) : number {
-    return data.reduce(
-        (total, value) =>
-          total +
-          value.products?.reduce((tot: any, vl: any) => tot + vl.quantity, 0),
-        0
-      ) ?? 0.0;
 }

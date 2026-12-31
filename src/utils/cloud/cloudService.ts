@@ -12,6 +12,8 @@ import { IFirebaseOrder, IOrder, IOrderProduct, OrderType } from "../../models/O
 import IPrinterRepository from "../../domain/interfaces/IPrinterRepository";
 import { IPrinters } from "../../domain/types/IPrinters";
 import NotFoundError from "../../models/errors/NotFound";
+import BadRequestError from "../../models/errors/BadRequest";
+import { imageType } from "../imageType";
 import { ISender } from "../../domain/interfaces/ISender";
 import { IDeliveryOrder } from "../../domain/types/IDeliveryOrder";
 import { Users } from "../../models/Users";
@@ -196,10 +198,15 @@ export default class CloudService implements ICloudService {
     }
 
     async uploadFile(data: { path?: string; data?: string; }): Promise<string> {
-        const bucket = getStorage().bucket();
         const imageBuffer = Buffer.from(data.data ?? "", "base64");
+        // O tipo gravado vem do conteúdo: pela extensão, um .html enviado como foto seria servido como página
+        const contentType = imageType(imageBuffer);
+        if (!contentType)
+            throw new BadRequestError("Envie uma imagem JPG, PNG, WebP, GIF ou BMP");
+
+        const bucket = getStorage().bucket();
         const uploadFIle = bucket.file(isDevelopment ? `development/${data.path}` : data.path ?? "");
-        await uploadFIle.save(imageBuffer);
+        await uploadFIle.save(imageBuffer, { contentType });
         return getDownloadURL(uploadFIle);
     }
 
