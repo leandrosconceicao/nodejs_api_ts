@@ -26,7 +26,6 @@ export default class Endpoints {
     static queue = '/queue';
     static reports = '/reports';
     static quantSales = `${this.reports}/quantify_sales`;
-    static quantSalesByProduct = `${this.reports}/quantify_sales_by_product`;
     static salesByProducts = `${this.reports}/sales_by_products`;
     static salesBySellers = `${this.reports}/sales_by_sellers`;
     static bakery = '/bakery';
