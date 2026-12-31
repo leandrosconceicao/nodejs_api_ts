@@ -1,5 +1,5 @@
 import { IOrderProduct } from "../../models/Orders";
-import { IProduct, IProductImages, ProductFilters } from "../types/IProduct";
+import { IProduct, IProductImages, ProductBatchUpdate, ProductFilters } from "../types/IProduct";
 
 export interface IProductRepository {
     
@@ -23,5 +23,7 @@ export interface IProductRepository {
 
     removeImage(storeCode: string, productId: string, file: IProductImages) : Promise<IProduct | null>;    
 
-    getProductImage(productId: string) : Promise<string>;
+    getProductImages(productIds: string[]) : Promise<Map<string, string>>;
+
+    batchUpdate(updates: ProductBatchUpdate[]) : Promise<void>;
 }

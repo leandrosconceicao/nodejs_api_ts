@@ -548,11 +548,11 @@ export default class MongoOrderRepository implements IOrderRepository {
             throw new NotFoundError("Pedido não localizado");
         }
 
-        for (let product of order.products) {
-            if (!product.productId) 
-                continue;
-            
-            product.thumbnail = await this.productRepository.getProductImage(product.productId?.toString() ?? "")
+        const images = await this.productRepository.getProductImages(
+            order.products.flatMap((e) => e.productId ? [e.productId.toString()] : []));
+        for (const product of order.products) {
+            if (product.productId)
+                product.thumbnail = images.get(product.productId.toString()) ?? "";
         }
 
         return order;

@@ -27,6 +27,8 @@ import { RegexBuilder } from "../src/utils/regexBuilder";
 import { establishmentAttributes, establishmentUpdateValidation } from "../src/models/Establishments";
 import errorCatcher from "../src/middlewares/errorCatcher";
 import { AxiosError } from "axios";
+import Headers from "../src/models/Headers";
+import { AddOnes } from "../src/models/products/AddOnes";
 import Apps from "../src/models/Apps";
 import { appUpdateValidation } from "../src/domain/types/IApp";
 import { MongoAppRepository } from "../src/repository/mongoAppRepository";
@@ -48,7 +50,7 @@ const id = () => new mongoose.Types.ObjectId();
 const refusal = (status: number, text: RegExp) => (e: any) => e.response?.status === status && text.test(e.response.message);
 
 describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
-    const models: mongoose.Model<any>[] = [Accounts, CashRegister, Category, Establishments, Orders, PaymentMethods, Payments, Products, Users];
+    const models: mongoose.Model<any>[] = [AddOnes, Accounts, CashRegister, Category, Establishments, Orders, PaymentMethods, Payments, Products, Users];
 
     before(async () => {
         await mongoose.connect(url!, { dbName: "api_analysis_test" });
@@ -224,6 +226,78 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
         assert.equal(appUpdateValidation.safeParse({ version: "2.8.1" }).success, true);
     });
 
+    /** Consultas feitas ao banco durante a ação. */
+    const queries = async (action: () => Promise<unknown>) => {
+        let total = 0;
+        mongoose.set("debug", () => { total++; });
+        try { await action(); } finally { mongoose.set("debug", false); }
+        return total;
+    };
+    const catalog = async (store: mongoose.Types.ObjectId, size: number) => {
+        const category = await Category.create({ nome: "Lanches", storeCode: store } as any);
+        const addOns = await AddOnes.create(["Molho", "Queijo"].map((name) => ({ _id: String(id()), name, storeCode: store, type: "range", items: [] })) as any) as any[];
+        const list = [];
+        for (let i = 0; i < size; i++)
+            list.push(await Products.create({ produto: `P${i}`, preco: 5, descricao: "D", storeCode: store, category: category._id,
+                addOnes: [{ _id: addOns[1]._id }, { _id: addOns[0]._id }], images: [{ filename: "f", link: `l${i}`, thumbnail: true }] } as any) as any);
+        return { category, addOns, list };
+    };
+
+    it("criar e abrir pedido fazem o mesmo número de consultas com 1 ou 5 produtos", async () => {
+        const store = id();
+        const { list } = await catalog(store, 5);
+        const items = (n: number) => list.slice(0, n).map((p) => ({ productId: p._id, productName: p.produto, quantity: 1, unitPrice: 5 }));
+        const repo = container.resolve<IProductRepository>("IProductRepository");
+        const validate = (n: number) => () => repo.validateProducts(String(store), items(n) as any);
+        const one = await newOrder({ storeCode: store, products: items(1) });
+        const five = await newOrder({ storeCode: store, products: items(5) });
+
+        assert.equal(await queries(validate(1)), 1);
+        assert.equal(await queries(validate(5)), 1);
+        assert.equal(await queries(() => orders().findOne(String(five._id))), await queries(() => orders().findOne(String(one._id))));
+        const opened: any = await orders().findOne(String(five._id));
+        assert.deepEqual(opened.products.map((p: any) => p.thumbnail), ["l0", "l1", "l2", "l3", "l4"]);
+
+        // Repetido vale; o indisponível aparece pelo nome, na ordem do pedido
+        await repo.validateProducts(String(store), [...items(2), ...items(2)] as any);
+        await Products.updateOne({ _id: list[1]._id }, { isActive: false });
+        await assert.rejects(repo.validateProducts(String(store), items(5) as any), refusal(400, /\(P1\)/));
+        await assert.rejects(repo.validateProducts(String(id()), items(1) as any), refusal(400, /\(P0\)/));
+    });
+
+    it("produto traz os adicionais na ordem, com uma consulta só", async () => {
+        const { list, addOns } = await catalog(id(), 1);
+        const repo = container.resolve<IProductRepository>("IProductRepository");
+        let product: any;
+        const total = await queries(async () => { product = await repo.findOne(String(list[0]._id)); });
+        assert.equal(total, 3); // produto, categoria e adicionais
+        assert.deepEqual(product.addOnes.map((e: any) => e.name), [addOns[1].name, addOns[0].name]);
+    });
+
+    it("alteração em lote grava tudo ou nada e não apaga o que não foi enviado", async () => {
+        const { list, category } = await catalog(id(), 2);
+        const repo = container.resolve<IProductRepository>("IProductRepository");
+        const change = (p: any, preco: number) => ({ id: String(p._id), isActive: true, preco, produto: p.produto, descricao: undefined, category: undefined });
+        const saved = async () => (await Products.find().sort({ produto: 1 }).lean()) as any[];
+
+        await assert.rejects(repo.batchUpdate([change(list[0], 9), { ...change(list[1], 9), id: String(id()) }] as any), refusal(404, /Produto/));
+        await assert.rejects(repo.batchUpdate([change(list[0], 9), { ...change(list[1], 9), category: String(id()) }] as any), refusal(404, /Categoria/));
+        assert.deepEqual((await saved()).map((p) => p.preco), [5, 5]);
+
+        await repo.batchUpdate([change(list[0], 9), change(list[1], 8)] as any);
+        const after = await saved();
+        assert.deepEqual(after.map((p) => [p.preco, p.descricao, String(p.category)]), [[9, "D", String(category._id)], [8, "D", String(category._id)]]);
+        assert.equal(after[0].addOnes.length, 2);
+
+        // Trocar a categoria grava como ObjectId (texto sumiria dos filtros) e marca a alteração
+        const other: any = await Category.create({ nome: "Bebidas", storeCode: list[0].storeCode } as any);
+        await repo.batchUpdate([{ ...change(list[0], 9), category: String(other._id) }] as any);
+        const raw: any = await Products.collection.findOne({ _id: list[0]._id });
+        assert.ok(raw.category instanceof mongoose.mongo.ObjectId);
+        assert.equal(String(raw.category), String(other._id));
+        assert.ok(raw.updatedAt > after[0].updatedAt);
+    });
+
     it("respostas não levam a chave Pix, o Telegram nem os dados do atendente", async () => {
         const store = await Establishments.create({ name: "Loja", ownerId: "OWNER-DOC", pixKey: "PIX-KEY", telegramChatId: "TELEGRAM-ID" } as any);
         const user = await Users.create({ email: "ANA-EMAIL", pass: "PASS-HASH", username: "Ana", storeCode: store._id, token: "FCM-TOKEN" } as any);
@@ -304,5 +378,20 @@ describe("fila de impressão sem a impressora removida", () => {
     it("outra impressora e fila vazia ficam como estão", () => {
         assert.deepEqual(CloudService.withoutPrinter(queue, "CC", []), queue);
         assert.equal(CloudService.withoutPrinter(null, "AA", []), null);
+    });
+});
+
+describe("limite de página", () => {
+    const page = (limit?: string, offset?: string) => new Headers({ limit, offset }).getPagination();
+
+    it("sem offset a lista vem inteira", () => {
+        assert.deepEqual(page("10"), { offset: 0, limit: Infinity });
+    });
+
+    it("com offset, o limite fica entre 1 e 500 e a página não é negativa", () => {
+        assert.deepEqual(page("100", "2"), { offset: 200, limit: 100 });
+        assert.deepEqual(page("9999", "1"), { offset: 500, limit: 500 });
+        assert.deepEqual(page("-5", "-3"), { offset: 0, limit: 1 });
+        assert.deepEqual(page(undefined, "0"), { offset: 0, limit: 100 });
     });
 });

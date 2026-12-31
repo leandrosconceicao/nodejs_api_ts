@@ -1,6 +1,6 @@
 import { delay, injectable, registry } from "tsyringe";
 import { IProductRepository } from "../domain/interfaces/IProductRepository";
-import { ProductFilters, IProduct, IProductAddOne, IProductImages } from "../domain/types/IProduct";
+import { ProductFilters, IProduct, IProductAddOne, IProductImages, ProductBatchUpdate } from "../domain/types/IProduct";
 import NotFoundError from "../models/errors/NotFound";
 import { AddOnes } from "../models/products/AddOnes";
 import { Products } from "../models/products/Products";
@@ -111,10 +111,12 @@ export class MongoProductRepository implements IProductRepository {
         if (!product)
             throw new NotFoundError('Produto não localizado');
 
-        if (product.addOnes) {
-            for (let i = 0; i < product.addOnes.length; i++) {
-                let item = product.addOnes[i];
-                const addOne = await AddOnes.findById<IProductAddOne>(item._id)
+        if (product.addOnes?.length) {
+            // Uma consulta para todos os adicionais, na ordem do produto
+            const found = await AddOnes.find<IProductAddOne>({ _id: { $in: product.addOnes.map((e) => e._id) } });
+            const byId = new Map(found.map((e) => [String(e._id), e]));
+            for (const item of product.addOnes) {
+                const addOne = byId.get(String(item._id));
                 if (addOne) {
                     item.name = addOne.name;
                     item.type = addOne.type;
@@ -131,17 +133,41 @@ export class MongoProductRepository implements IProductRepository {
     }
     
     async validateProducts(storeCode: string, products: IOrderProduct[]): Promise<void> {
-        for (let i = 0; i < products.length; i++) {
-            const prod = products[i];
+        const found = await Products.find({
+            storeCode: new ObjectId(storeCode),
+            _id: { $in: products.map((e) => new ObjectId(e.productId.toString())) }
+        });
+        const byId = new Map(found.map((e) => [String(e._id), e]));
 
-            const fetchProduct = await Products.findOne({
-                storeCode: new ObjectId(storeCode),
-                _id: new ObjectId(prod.productId.toString())
-            });
-
-            if (!fetchProduct || !fetchProduct.isActive) 
+        // Na ordem do pedido: o erro cita o primeiro indisponível
+        for (const prod of products) {
+            if (!byId.get(prod.productId.toString())?.isActive)
                 throw new BadRequestError(`Produto (${prod.productName}) não está disponível`)
         }
+    }
+
+    async batchUpdate(updates: ProductBatchUpdate[]): Promise<void> {
+        const ids = updates.map((e) => e.id);
+        const categories = updates.flatMap((e) => e.category ? [e.category] : []);
+        const [products, knownCategories] = await Promise.all([
+            Products.find({ _id: { $in: ids } }, { _id: 1 }),
+            Category.find({ _id: { $in: categories } }, { _id: 1 }),
+        ]);
+        const known = new Set([...products, ...knownCategories].map((e) => String(e._id)));
+
+        // Confere tudo antes de gravar: um item inválido não deixa o lote pela metade
+        if (ids.some((id) => !known.has(id)))
+            throw new NotFoundError("Produto não localizado");
+        if (categories.some((id) => !known.has(id)))
+            throw new NotFoundError("Categoria não localizada");
+
+        await Products.bulkWrite(updates.map(({ id, ...data }) => ({
+            updateOne: {
+                filter: { _id: new ObjectId(id) },
+                // Campo não enviado fica como está, em vez de virar nulo
+                update: { $set: Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)) }
+            }
+        })) as any);
     }
 
     setProductThumbnail = async (storeCode: string, productId: string, file: IProductImages): Promise<IProduct | null> => {
@@ -176,11 +202,9 @@ export class MongoProductRepository implements IProductRepository {
         
     }
 
-    getProductImage = async (productId: string): Promise<string> => {
-        const product = await Products.findById(productId, {
-            images: 1
-        });
+    getProductImages = async (productIds: string[]): Promise<Map<string, string>> => {
+        const products = await Products.find({ _id: { $in: productIds } }, { images: 1 });
 
-        return product?.thumbnail ?? "";
-    }    
+        return new Map(products.map((e) => [String(e._id), e.thumbnail ?? ""]));
+    }
 }
