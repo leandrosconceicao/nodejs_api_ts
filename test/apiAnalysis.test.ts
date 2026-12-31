@@ -10,6 +10,7 @@ import ProductController from "../src/controllers/products/productController";
 import { OrderType } from "../src/models/Orders";
 import { z } from "zod";
 import IOrderRepository from "../src/domain/interfaces/IOrderRepository";
+import IEstablishmentRepository from "../src/domain/interfaces/IEstablishmentRepository";
 import { IProductRepository } from "../src/domain/interfaces/IProductRepository";
 import PaymentController from "../src/controllers/payments/paymentController";
 import PaymentMethodsController from "../src/controllers/payments/paymentMethodsControllers";
@@ -335,6 +336,28 @@ describe("pendências da análise (MongoDB)", { skip: url ? false : "defina MONG
             assert.doesNotMatch(text, /OWNER-DOC|PIX-KEY|TELEGRAM-ID|ANA-EMAIL|PASS-HASH|FCM-TOKEN/, name);
         }
         assert.equal((answers.pedido as any).storeCodeDetail.name, "Loja");
+    });
+});
+
+describe("código curto da loja", { skip: url ? false : "defina MONGO_TEST_URL para executar" }, () => {
+    before(() => mongoose.connect(url!, { dbName: "store_code_test" }));
+    after(async () => {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+
+    it("acha a loja pelo início do id, sem tratar o texto como regex", async () => {
+        const stores = () => container.resolve<IEstablishmentRepository>("IEstablishmentRepository");
+        const create = (_id: string, extra: object = {}) => Establishments.create({ _id, name: _id, ownerId: "1", ...extra } as any);
+        await create("aaaaaa000000000000000001");
+        await create("abcdef000000000000000001");
+        await create("bbbbbb000000000000000001", { deleted: true });
+
+        for (const code of ["abcdef", "ABCDEF", "abcdef000000000000000001"])
+            assert.equal((await stores().findOne(code)).name, "abcdef000000000000000001", code);
+
+        for (const code of ["......", "abcde.", "abcdeg", "bbbbbb", "cccccc"])
+            await assert.rejects(stores().findOne(code), refusal(404, /não localizado/), code);
     });
 });
 

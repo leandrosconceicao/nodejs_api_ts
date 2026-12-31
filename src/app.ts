@@ -54,4 +54,13 @@ app.use(errorCatcher)
 
 const port = process.env.PORT || 80;
 
-app.listen(port)
+// Só atende com o banco conectado; sem ele o processo encerra e a plataforma sobe outro
+db.asPromise()
+    .then(() => {
+        const server = app.listen(port);
+        process.once("SIGTERM", () => server.close(() => db.close().then(() => process.exit(0))));
+    })
+    .catch((error) => {
+        console.error("Não foi possível conectar ao banco", error.message);
+        process.exit(1);
+    });
