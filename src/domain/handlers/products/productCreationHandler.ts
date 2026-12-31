@@ -55,14 +55,15 @@ export default class ProductHandler implements IProductHandler {
         
         this.validateIdQuery(storeCode, productId);
 
-        z.object({
+        // Só os campos validados seguem para o $pull
+        const image = z.object({
             filename: z.string().nonempty(),
             link: z.string().nonempty(),
         }).parse(file)
         
-        await this.repository.removeImage(storeCode, productId, file),
+        await this.repository.removeImage(storeCode, productId, image);
 
-        this.cloudService.deleteBucketFile(`${storeCode}/products/${productId}/${file.filename}`)
+        this.cloudService.deleteBucketFile(`${storeCode}/products/${productId}/${image.filename}`)
 
     }
 
